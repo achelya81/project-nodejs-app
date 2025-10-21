@@ -1,2 +1,2 @@
-# Alexander
-Alexander k8 project
+# Kubernetes project by Alexander
+
