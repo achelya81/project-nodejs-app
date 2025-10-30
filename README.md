@@ -1,5 +1,38 @@
 ## Need to write documentation!
 
+Configuration:
+ - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
+ - Self-managed Node group
+ - Remote .state file on s3 bucket - all deployed with terraform with modules
+
+
+```vbnet
+                   VPC: 10.0.0.0/16
+  ┌─────────────────────────────────────────────┐
+  │                                             │
+  │            AZ-1                  AZ-2      │
+  │   (us-east-1a)             (us-east-1b)   │
+  │                                             │
+  │  ┌───────────────┐       ┌───────────────┐ │
+  │  │ Public Subnet │       │ Public Subnet │ │
+  │  │ 10.0.1.0/24   │       │ 10.0.2.0/24   │ │
+  │  │ IGW / NAT GW  │       │ IGW / NAT GW  │ │
+  │  └───────────────┘       └───────────────┘ │
+  │       │                       │            │
+  │       │                       │            │
+  │  ┌───────────────┐       ┌───────────────┐ │
+  │  │ Private Subnet│       │ Private Subnet│ │
+  │  │ 10.0.101.0/24 │       │ 10.0.102.0/24 │ │
+  │  │ Worker Node 1 │       │ Worker Node 2 │ │
+  │  │ Worker Node 2 │       │ Worker Node 3 │ │
+  │  └───────────────┘       └───────────────┘ │
+  │         │                       │          │
+  │         └───> EKS Cluster / Pods <───────┘
+  │
+  └─────────────────────────────────────────────┘
+```
+
+
 ```txt
    ______ _  __     _______           _            
   |  ____| | \ \   / / ____|         | |           
