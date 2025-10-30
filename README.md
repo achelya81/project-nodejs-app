@@ -1,6 +1,6 @@
 ## Need to write documentation!
 
-Configuration:
+### Configuration:
  - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
  - Self-managed Node group
  - Remote .state file on s3 bucket - all deployed with terraform with modules
