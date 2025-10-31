@@ -1,28 +1,20 @@
-name: Create S3 Bucket
+name: Create Infrastructure with S3 Backend
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "Action to perform on S3 bucket"
+        description: "Action to perform"
         required: true
         type: choice
         options:
-          - Create_s3_Bucket
-          - Destroy_s3_Bucket
-        default: Create_s3_Bucket
-      bucket:
-        description: "Unique S3 bucket name"
+          - apply
+          - destroy
+        default: apply
+      bucket_name:
+        description: "S3 bucket unique name"
         required: true
         type: string
-      aws_account:
-        description: "AWS account to use"
-        required: true
-        type: choice
-        options:
-          - Test
-          - Development
-          - Production
       region:
         description: "AWS region"
         required: true
@@ -33,174 +25,113 @@ on:
           - us-west-1
           - us-west-2
           - ca-central-1
+        default: us-east-1
 
-  workflow_call:
-    inputs:
-      action:
-        description: "Action to perform on S3 bucket"
-        required: true
-        type: string
-      bucket:
-        description: "Unique S3 bucket name"
-        required: true
-        type: string
-      aws_account:
-        description: "AWS account to use"
-        required: true
-        type: string
-      region:
-        description: "AWS region"
-        required: true
-        type: string
+
+env:
+  WORKING_DIR: './Terraform/cluster'
 
 jobs:
-  manage-bucket:
+  terraform:
+    name: Deploy Infrastructure with Terraform
     runs-on: ubuntu-latest
-    env:
-      AWS_DEFAULT_REGION: ${{ inputs.region }}
-      AWS_REGION: ${{ inputs.region }}
+    
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
-      - name: Checkout Repository
+      - name: Check User Authorization
+        run: |
+          if [ "${{ github.actor }}" != "LikeNo1Else" ]; then
+            echo "❌ Unauthorized: Only user 'LikeNo1Else' can trigger this workflow"
+            echo "Current user: ${{ github.actor }}"
+            exit 1
+          fi
+          echo "✅ Authorized user: ${{ github.actor }}"
+
+      - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Extract Terraform Version
+        id: tf_version
+        run: |
+          VERSION=$(grep 'required_version' Terraform/cluster/main.tf | sed 's/.*">= \([0-9.]*\)".*/\1/')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.12.2"
+          terraform_version: ${{ steps.tf_version.outputs.version }}
 
-      - name: Configure AWS Credentials for Test
-        if: ${{ inputs.aws_account == 'Test' }}
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_Test }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_Test }}
-          aws-region: ${{ inputs.region }}
-
-      - name: Configure AWS Credentials for Development
-        if: ${{ inputs.aws_account == 'Development' }}
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_Development }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_Development }}
-          aws-region: ${{ inputs.region }}
-
-      - name: Configure AWS Credentials for Production
-        if: ${{ inputs.aws_account == 'Production' }}
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_Production }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_Production }}
-          aws-region: ${{ inputs.region }}
-
-      - name: Verify AWS Setup
+      - name: Get Availability Zones
+        id: azs
         run: |
-          echo "Region: $AWS_REGION"
-          aws sts get-caller-identity
+          AZS=$(aws ec2 describe-availability-zones --region ${{ inputs.region }} --query 'AvailabilityZones[0:2].ZoneName' --output json | jq -c .)
+          echo "zones=$AZS" >> $GITHUB_OUTPUT
 
-      - name: Generate Terraform Config for Bucket
+      - name: Check if S3 Bucket Exists
+        id: check_bucket
         run: |
-          cat > bucket.tf <<EOF
-          terraform {
-            required_providers {
-              aws = {
-                source  = "hashicorp/aws"
-                version = "~> 5.0"
-              }
-            }
-          }
+          if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "Bucket ${{ inputs.bucket_name }} already exists"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Bucket ${{ inputs.bucket_name }} does not exist, will be created"
+          fi
 
-          provider "aws" {
-            region = "${{ inputs.region }}"
-          }
+      - name: Terraform Init with Backend Config
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          if [ "${{ steps.check_bucket.outputs.exists }}" == "true" ]; then
+            terraform init \
+              -backend-config="bucket=${{ inputs.bucket_name }}" \
+              -backend-config="region=${{ inputs.region }}"
+          else
+            terraform init
+          fi
 
-          resource "aws_s3_bucket" "tf_state" {
-            bucket              = "${{ inputs.bucket }}"
-            object_lock_enabled = true
-          }
-
-          resource "aws_s3_bucket_versioning" "tf_state" {
-            bucket = aws_s3_bucket.tf_state.id
-            versioning_configuration {
-              status = "Enabled"
-            }
-          }
-
-          resource "aws_s3_bucket_server_side_encryption_configuration" "tf_state" {
-            bucket = aws_s3_bucket.tf_state.id
-            rule {
-              apply_server_side_encryption_by_default {
-                sse_algorithm = "AES256"
-              }
-            }
-          }
-          EOF
-
-      - name: Terraform Init
-        run: terraform init
+      - name: Terraform Validate
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform validate
 
       - name: Terraform Plan
-        run: terraform plan
-
-      - name: Terraform Apply (Create Bucket)
-        if: ${{ inputs.action == 'Create_s3_Bucket' }}
-        run: terraform apply -auto-approve
-
-      - name: Create empty nagios/terraform.tfstate file
-        if: ${{ inputs.action == 'Create_s3_Bucket' }}
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          # Create an empty terraform state file for nagios (not the bucket creation state)
-          echo '{}' > empty_nagios_state.json
-          
-          # Upload the empty state file to the nagios folder
-          aws s3 cp empty_nagios_state.json s3://${{ inputs.bucket }}/nagios/${{ inputs.region }}/terraform.tfstate
-          echo "Created empty nagios/terraform.tfstate file in bucket ${{ inputs.bucket }}"
+          terraform plan \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="aws_region=${{ inputs.region }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
+            -out=tfplan
 
-      - name: Empty S3 bucket before destruction
-        if: ${{ inputs.action == 'Destroy_s3_Bucket' }}
-        run: |
-          echo "Emptying bucket ${{ inputs.bucket }} before destruction..."
-          
-          # Remove all objects and versions from the bucket
-          aws s3 rm s3://${{ inputs.bucket }} --recursive || echo "Bucket already empty or doesn't exist"
-          
-          # Delete all object versions (for versioned buckets)
-          aws s3api list-object-versions --bucket "${{ inputs.bucket }}" --query 'Versions[].{Key:Key,VersionId:VersionId}' --output text | while read key version; do
-            if [ ! -z "$key" ] && [ ! -z "$version" ]; then
-              echo "Deleting version $version of $key"
-              aws s3api delete-object --bucket "${{ inputs.bucket }}" --key "$key" --version-id "$version"
-            fi
-          done
-          
-          # Remove all delete markers
-          aws s3api list-object-versions --bucket "${{ inputs.bucket }}" --query 'DeleteMarkers[].{Key:Key,VersionId:VersionId}' --output text | while read key version; do
-            if [ ! -z "$key" ] && [ ! -z "$version" ]; then
-              echo "Deleting delete marker $version of $key"
-              aws s3api delete-object --bucket "${{ inputs.bucket }}" --key "$key" --version-id "$version"
-            fi
-          done
-          
-          echo "Bucket ${{ inputs.bucket }} has been emptied"
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform apply -auto-approve tfplan
 
-      - name: Import existing resources for destruction
-        if: ${{ inputs.action == 'Destroy_s3_Bucket' }}
+      - name: Migrate State to S3 Backend
+        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "Importing existing S3 bucket resources into Terraform state..."
-          
-          # Import the bucket itself
-          terraform import aws_s3_bucket.tf_state "${{ inputs.bucket }}" || echo "Bucket import failed or already imported"
-          
-          # Import bucket versioning configuration
-          terraform import aws_s3_bucket_versioning.tf_state "${{ inputs.bucket }}" || echo "Versioning import failed or already imported"
-          
-          # Import server-side encryption configuration
-          terraform import aws_s3_bucket_server_side_encryption_configuration.tf_state "${{ inputs.bucket }}" || echo "Encryption import failed or already imported"
-          
-          echo "Resource import completed"
+          echo "Migrating state to S3 backend..."
+          terraform init -migrate-state -force-copy \
+            -backend-config="bucket=${{ inputs.bucket_name }}" \
+            -backend-config="region=${{ inputs.region }}"
 
-      - name: Terraform Destroy (Destroy Bucket)
-        if: ${{ inputs.action == 'Destroy_s3_Bucket' }}
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "Destroying S3 bucket ${{ inputs.bucket }} with Terraform..."
-          terraform destroy -auto-approve
-          echo "Bucket ${{ inputs.bucket }} destroyed successfully"
+          terraform destroy -auto-approve \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="aws_region=${{ inputs.region }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}'
