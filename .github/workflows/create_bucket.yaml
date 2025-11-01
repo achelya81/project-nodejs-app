@@ -3,19 +3,11 @@ name: Create S3 Bucket
 on:
   workflow_dispatch:
     inputs:
-      action:
-        description: "Action to perform on S3 bucket"
-        required: true
-        type: choice
-        options:
-          - apply
-          - destroy
-        default: Create_s3_Bucket
       bucket_name:
-        description: "Unique S3 bucket name"
+        description: "S3 bucket name"
         required: true
-        type: string
         default: "super-unique-bucket-name"
+        type: string
       region:
         description: "AWS region"
         required: true
@@ -26,6 +18,15 @@ on:
           - us-west-1
           - us-west-2
           - ca-central-1
+        default: us-east-1
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - apply
+          - destroy
+        default: apply
 
 env:
   WORKING_DIR: './Terraform/infrastructure/s3_bucket'
