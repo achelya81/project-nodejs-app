@@ -1,4 +1,4 @@
-name: Create S3 Bucket
+name: Deploy Infrastructure
 
 on:
   workflow_dispatch:
@@ -8,11 +8,11 @@ on:
         required: true
         type: choice
         options:
-          - create
+          - apply
           - destroy
-        default: create
+        default: apply
       bucket_name:
-        description: "S3 bucket unique name"
+        description: "S3 bucket name for resources and state"
         required: true
         type: string
       region:
@@ -31,15 +31,15 @@ env:
   WORKING_DIR: './Terraform/cluster'
 
 jobs:
-  terraform:
-    name: Deploy Infrastructure with Terraform
+  deploy:
+    name: Deploy Infrastructure
     runs-on: ubuntu-latest
     environment: dev
-    permissions:
-      contents: read
-      id-token: write
     
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -47,106 +47,77 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ inputs.region }}
 
-      - name: Create S3 Bucket
-        if: inputs.action == 'create'
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.0"
+
+      - name: Get Availability Zones
+        id: azs
         run: |
-          # Check if bucket exists
+          AZ_COUNT=$(grep 'az_count' Terraform/cluster/terraform.tfvars | sed 's/.*= \([0-9]*\).*/\1/')
+          AZS=$(aws ec2 describe-availability-zones --region ${{ inputs.region }} --query "AvailabilityZones[0:$AZ_COUNT].ZoneName" --output json | jq -c .)
+          echo "zones=$AZS" >> $GITHUB_OUTPUT
+
+      - name: Check if S3 Bucket Exists
+        id: check_bucket
+        run: |
           if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
-            echo "Bucket ${{ inputs.bucket_name }} already exists"
-            exit 0
-          fi
-          
-          # Create bucket
-          if [ "${{ inputs.region }}" == "us-east-1" ]; then
-            aws s3api create-bucket --bucket ${{ inputs.bucket_name }}
+            echo "exists=true" >> $GITHUB_OUTPUT
           else
-            aws s3api create-bucket \
-              --bucket ${{ inputs.bucket_name }} \
-              --region ${{ inputs.region }} \
-              --create-bucket-configuration LocationConstraint=${{ inputs.region }}
+            echo "exists=false" >> $GITHUB_OUTPUT
           fi
-          
-          echo "✅ Bucket created: ${{ inputs.bucket_name }}"
 
-      - name: Enable Versioning
-        if: inputs.action == 'create'
+      - name: Terraform Init
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          aws s3api put-bucket-versioning \
-            --bucket ${{ inputs.bucket_name }} \
-            --versioning-configuration Status=Enabled
-          echo "✅ Versioning enabled"
+          if [ "${{ steps.check_bucket.outputs.exists }}" == "true" ]; then
+            terraform init \
+              -backend-config="bucket=${{ inputs.bucket_name }}" \
+              -backend-config="region=${{ inputs.region }}"
+          else
+            terraform init
+          fi
 
-      - name: Enable Encryption
-        if: inputs.action == 'create'
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          aws s3api put-bucket-encryption \
-            --bucket ${{ inputs.bucket_name }} \
-            --server-side-encryption-configuration '{
-              "Rules": [{
-                "ApplyServerSideEncryptionByDefault": {
-                  "SSEAlgorithm": "AES256"
-                },
-                "BucketKeyEnabled": true
-              }]
-            }'
-          echo "✅ Encryption enabled (AES256)"
+          terraform apply -auto-approve \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="aws_region=${{ inputs.region }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}'
 
-      - name: Block Public Access
-        if: inputs.action == 'create'
+      - name: Migrate State to S3
+        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          aws s3api put-public-access-block \
-            --bucket ${{ inputs.bucket_name }} \
-            --public-access-block-configuration \
-              BlockPublicAcls=true,\
-              IgnorePublicAcls=true,\
-              BlockPublicPolicy=true,\
-              RestrictPublicBuckets=true
-          echo "✅ Public access blocked"
+          terraform init -migrate-state -force-copy \
+            -backend-config="bucket=${{ inputs.bucket_name }}" \
+            -backend-config="region=${{ inputs.region }}"
 
-      - name: Add Tags
-        if: inputs.action == 'create'
-        run: |
-          aws s3api put-bucket-tagging \
-            --bucket ${{ inputs.bucket_name }} \
-            --tagging 'TagSet=[
-              {Key=ManagedBy,Value=GitHub-Actions},
-              {Key=CreatedBy,Value=LikeNo1Else},
-              {Key=Purpose,Value=Terraform-State}
-            ]'
-          echo "✅ Tags added"
-
-      - name: Destroy S3 Bucket
+      - name: Terraform Destroy
         if: inputs.action == 'destroy'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          # Empty bucket first
-          aws s3 rm s3://${{ inputs.bucket_name }} --recursive || true
-          
-          # Delete all versions
-          aws s3api delete-objects \
-            --bucket ${{ inputs.bucket_name }} \
-            --delete "$(aws s3api list-object-versions \
-              --bucket ${{ inputs.bucket_name }} \
-              --query '{Objects: Versions[].{Key:Key,VersionId:VersionId}}' \
-              --max-items 1000)" 2>/dev/null || true
-          
-          # Delete bucket
-          aws s3api delete-bucket \
-            --bucket ${{ inputs.bucket_name }} \
-            --region ${{ inputs.region }}
-          
-          echo "✅ Bucket destroyed: ${{ inputs.bucket_name }}"
+          terraform destroy -auto-approve \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="aws_region=${{ inputs.region }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}'
 
-      - name: Output Bucket Information
-        if: inputs.action == 'create'
+      - name: Output Infrastructure
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "### S3 Bucket Created Successfully! 🎉" >> $GITHUB_STEP_SUMMARY
+          echo "### Infrastructure Deployed! 🚀" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Features:**" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Versioning enabled" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Encryption enabled (AES256)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Public access blocked" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Tagged for management" >> $GITHUB_STEP_SUMMARY
+          echo "#### S3 Bucket" >> $GITHUB_STEP_SUMMARY
+          echo "**Name:** \`$(terraform output -raw bucket_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**ARN:** \`$(terraform output -raw bucket_arn)\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Ready for:** Terraform state storage, backups, or general use" >> $GITHUB_STEP_SUMMARY
+          echo "#### VPC" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**CIDR:** \`$(terraform output -raw vpc_cidr)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**AZs:** $(terraform output -raw az_count) zones" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**State:** Stored in S3 bucket at \`eks-cluster-infra/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
