@@ -61,54 +61,18 @@ jobs:
           fi
 
       - name: Setup Terraform
+        if: inputs.action == 'apply'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.0"
 
-      - name: Create State Bucket for Terraform
-        id: state_bucket
-        run: |
-          STATE_BUCKET="${{ inputs.bucket_name }}-tfstate"
-          if ! aws s3api head-bucket --bucket $STATE_BUCKET 2>/dev/null; then
-            aws s3api create-bucket --bucket $STATE_BUCKET --region ${{ inputs.region }} \
-              $(if [ "${{ inputs.region }}" != "us-east-1" ]; then echo "--create-bucket-configuration LocationConstraint=${{ inputs.region }}"; fi)
-            aws s3api put-bucket-versioning --bucket $STATE_BUCKET --versioning-configuration Status=Enabled
-            echo "State bucket created: $STATE_BUCKET"
-          else
-            echo "State bucket already exists: $STATE_BUCKET"
-          fi
-          echo "bucket=$STATE_BUCKET" >> $GITHUB_OUTPUT
-
       - name: Terraform Init
+        if: inputs.action == 'apply'
         working-directory: ${{ env.WORKING_DIR }}
-        run: |
-          terraform init \
-            -backend-config="bucket=${{ steps.state_bucket.outputs.bucket }}" \
-            -backend-config="key=s3-bucket-${{ inputs.bucket_name }}/terraform.tfstate" \
-            -backend-config="region=${{ inputs.region }}"
-
-      - name: Import Existing Resources (for destroy)
-        if: inputs.action == 'destroy'
-        working-directory: ${{ env.WORKING_DIR }}
-        continue-on-error: true
-        run: |
-          # Import S3 bucket
-          terraform import -var="bucket_name=${{ inputs.bucket_name }}" -var="region=${{ inputs.region }}" \
-            aws_s3_bucket.main ${{ inputs.bucket_name }} || true
-          
-          # Import versioning
-          terraform import -var="bucket_name=${{ inputs.bucket_name }}" -var="region=${{ inputs.region }}" \
-            aws_s3_bucket_versioning.main ${{ inputs.bucket_name }} || true
-          
-          # Import encryption
-          terraform import -var="bucket_name=${{ inputs.bucket_name }}" -var="region=${{ inputs.region }}" \
-            aws_s3_bucket_server_side_encryption_configuration.main ${{ inputs.bucket_name }} || true
-          
-          # Import public access block
-          terraform import -var="bucket_name=${{ inputs.bucket_name }}" -var="region=${{ inputs.region }}" \
-            aws_s3_bucket_public_access_block.main ${{ inputs.bucket_name }} || true
+        run: terraform init
 
       - name: Terraform Plan
+        if: inputs.action == 'apply'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform plan \
@@ -133,27 +97,89 @@ jobs:
           echo "The bucket already exists in AWS. Skipping creation." >> $GITHUB_STEP_SUMMARY
           exit 1
 
-      - name: Empty S3 Bucket Before Destroy
+      - name: Check if Bucket Exists for Destroy
+        id: check_bucket_destroy
         if: inputs.action == 'destroy'
         run: |
-          echo "Emptying bucket ${{ inputs.bucket_name }}..."
+          if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "Bucket ${{ inputs.bucket_name }} exists. Proceeding with deletion."
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Bucket ${{ inputs.bucket_name }} does not exist. Nothing to destroy."
+          fi
+
+      - name: Disable Versioning
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "Suspending versioning on bucket..."
+          aws s3api put-bucket-versioning \
+            --bucket ${{ inputs.bucket_name }} \
+            --versioning-configuration Status=Suspended
+
+      - name: Delete All Object Versions
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "Deleting all object versions and delete markers..."
+          aws s3api list-object-versions \
+            --bucket ${{ inputs.bucket_name }} \
+            --output json \
+            --query '{Objects: Versions[].{Key:Key,VersionId:VersionId}}' | \
+          jq -r '.Objects[]? | "--key \"\(.Key)\" --version-id \"\(.VersionId)\""' | \
+          xargs -I {} -n 4 aws s3api delete-object --bucket ${{ inputs.bucket_name }} {} || true
+          
+          aws s3api list-object-versions \
+            --bucket ${{ inputs.bucket_name }} \
+            --output json \
+            --query '{Objects: DeleteMarkers[].{Key:Key,VersionId:VersionId}}' | \
+          jq -r '.Objects[]? | "--key \"\(.Key)\" --version-id \"\(.VersionId)\""' | \
+          xargs -I {} -n 4 aws s3api delete-object --bucket ${{ inputs.bucket_name }} {} || true
+
+      - name: Empty Bucket
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "Emptying bucket..."
           aws s3 rm s3://${{ inputs.bucket_name }} --recursive || true
 
-      - name: Terraform Destroy
-        if: inputs.action == 'destroy'
-        working-directory: ${{ env.WORKING_DIR }}
+      - name: Delete Public Access Block
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        continue-on-error: true
         run: |
-          terraform destroy -auto-approve \
-            -var="bucket_name=${{ inputs.bucket_name }}" \
-            -var="region=${{ inputs.region }}"
+          echo "Removing public access block configuration..."
+          aws s3api delete-public-access-block --bucket ${{ inputs.bucket_name }} || true
 
-      - name: Clean Up State Bucket
-        if: inputs.action == 'destroy'
+      - name: Delete Bucket Encryption
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        continue-on-error: true
         run: |
-          STATE_BUCKET="${{ inputs.bucket_name }}-tfstate"
-          echo "Cleaning up state bucket: $STATE_BUCKET"
-          aws s3 rm s3://$STATE_BUCKET --recursive || true
-          aws s3api delete-bucket --bucket $STATE_BUCKET --region ${{ inputs.region }} || true
+          echo "Removing encryption configuration..."
+          aws s3api delete-bucket-encryption --bucket ${{ inputs.bucket_name }} || true
+
+      - name: Delete Bucket
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "Deleting bucket ${{ inputs.bucket_name }}..."
+          aws s3api delete-bucket --bucket ${{ inputs.bucket_name }} --region ${{ inputs.region }}
+          echo "Bucket deleted successfully!"
+
+      - name: Bucket Does Not Exist
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'false'
+        run: |
+          echo "### ℹ️ Bucket Does Not Exist" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The bucket does not exist. Nothing to destroy." >> $GITHUB_STEP_SUMMARY
+
+      - name: Destroy Summary
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "### S3 Bucket Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
 
       - name: Output Bucket Info
         if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
