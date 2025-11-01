@@ -1,0 +1,98 @@
+name: Create S3 Bucket
+
+on:
+  workflow_dispatch:
+    inputs:
+      bucket_name:
+        description: "S3 bucket name"
+        required: true
+        type: string
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - apply
+          - destroy
+        default: apply
+
+env:
+  WORKING_DIR: './Terraform/infrastructure/s3_bucket'
+
+jobs:
+  create-bucket:
+    name: Create S3 Bucket
+    runs-on: ubuntu-latest
+    environment: dev
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.0"
+
+      - name: Terraform Init
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform Plan
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform plan \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="region=${{ inputs.region }}"
+
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform apply -auto-approve \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="region=${{ inputs.region }}"
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform destroy -auto-approve \
+            -var="bucket_name=${{ inputs.bucket_name }}" \
+            -var="region=${{ inputs.region }}"
+
+      - name: Output Bucket Info
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          echo "### S3 Bucket Created! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket Name:** \`$(terraform output -raw bucket_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket ARN:** \`$(terraform output -raw bucket_arn)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`$(terraform output -raw bucket_region)\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**DynamoDB Lock Table:** \`$(terraform output -raw dynamodb_table_name)\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Features:**" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Versioning enabled" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Server-side encryption (AES256)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ State locking with DynamoDB" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Public access blocked" >> $GITHUB_STEP_SUMMARY
