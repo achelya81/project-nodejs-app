@@ -14,7 +14,7 @@ on:
       bucket_name:
         description: "S3 bucket name"
         required: true
-        default: "super-unique-s3-bucket-name-456456456456"
+        default: "super-unique-s3-bucket-name-777"
         type: string
       region:
         description: "AWS region"
@@ -48,6 +48,18 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ inputs.region }}
 
+      - name: Check if S3 Bucket Exists
+        id: check_bucket
+        if: inputs.action == 'apply'
+        run: |
+          if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "Bucket ${{ inputs.bucket_name }} already exists!"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Bucket ${{ inputs.bucket_name }} does not exist. Proceeding with creation."
+          fi
+
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -65,12 +77,22 @@ jobs:
             -var="region=${{ inputs.region }}"
 
       - name: Terraform Apply
-        if: inputs.action == 'apply'
+        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform apply -auto-approve \
             -var="bucket_name=${{ inputs.bucket_name }}" \
             -var="region=${{ inputs.region }}"
+
+      - name: Bucket Already Exists
+        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'true'
+        run: |
+          echo "### ⚠️ Bucket Already Exists" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The bucket already exists in AWS. Skipping creation." >> $GITHUB_STEP_SUMMARY
+          exit 1
 
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
@@ -81,7 +103,7 @@ jobs:
             -var="region=${{ inputs.region }}"
 
       - name: Output Bucket Info
-        if: inputs.action == 'apply'
+        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           echo "### S3 Bucket Created! 🚀" >> $GITHUB_STEP_SUMMARY
