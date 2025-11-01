@@ -8,10 +8,10 @@ on:
         required: true
         type: choice
         options:
-          - Create_s3_Bucket
-          - Destroy_s3_Bucket
+          - apply
+          - destroy
         default: Create_s3_Bucket
-      bucket:
+      bucket_name:
         description: "Unique S3 bucket name"
         required: true
         type: string
