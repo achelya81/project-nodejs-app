@@ -27,10 +27,17 @@ on:
           - ca-central-1
         default: us-east-1
 
+env:
+  WORKING_DIR: './Terraform/cluster'
+
 jobs:
-  create-s3-bucket:
-    name: Create S3 Bucket
+  terraform:
+    name: Deploy Infrastructure with Terraform
     runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
     
     steps:
       - name: Configure AWS Credentials
