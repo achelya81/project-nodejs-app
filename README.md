@@ -1,9 +1,9 @@
 ## Need to write documentation!
 
 ### Configuration:
- - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
- - Self-managed Node group
  - Remote .state file on s3 bucket - all deployed with terraform with modules
+ - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
+ - Self-managed Node group: 1 master, 2 worker
 
 
 ```vbnet

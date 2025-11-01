@@ -1,4 +1,4 @@
-name: Create Infrastructure with S3 Backend
+name: Create Infrastructure with EKS
 
 on:
   workflow_dispatch:
@@ -35,20 +35,12 @@ jobs:
   terraform:
     name: Deploy Infrastructure with Terraform
     runs-on: ubuntu-latest
-    
+    environment: dev
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - name: Check User Authorization
-        run: |
-          if [ "${{ github.actor }}" != "LikeNo1Else" ]; then
-            echo "❌ Unauthorized: Only user 'LikeNo1Else' can trigger this workflow"
-            echo "Current user: ${{ github.actor }}"
-            exit 1
-          fi
-          echo "✅ Authorized user: ${{ github.actor }}"
 
       - name: Checkout code
         uses: actions/checkout@v4
@@ -135,3 +127,35 @@ jobs:
             -var="bucket_name=${{ inputs.bucket_name }}" \
             -var="aws_region=${{ inputs.region }}" \
             -var='availability_zones=${{ steps.azs.outputs.zones }}'
+
+      - name: Output Infrastructure Information
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          echo "### Infrastructure Created Successfully! :rocket:" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### S3 Bucket (Resources + State Storage)" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket Name:** \`$(terraform output -raw bucket_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Bucket ARN:** \`$(terraform output -raw bucket_arn)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`$(terraform output -raw bucket_region)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Features:** Versioning ✓ | Encryption ✓ | State Locking via Versioning ✓" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### VPC" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC CIDR:** \`$(terraform output -raw vpc_cidr)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Public Subnets:** \`$(terraform output -json public_subnet_ids | jq -r 'join(", ")')\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Private Subnets:** \`$(terraform output -json private_subnet_ids | jq -r 'join(", ")')\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Security & IAM" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster Security Group:** \`$(terraform output -raw eks_cluster_security_group_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Nodes Security Group:** \`$(terraform output -raw eks_nodes_security_group_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster IAM Role:** \`$(terraform output -raw eks_cluster_role_arn)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Nodes IAM Role:** \`$(terraform output -raw eks_nodes_role_arn)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Custom Ingress SG:** \`$(terraform output -raw custom_ingress_security_group_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Allowed Ingress Ports" >> $GITHUB_STEP_SUMMARY
+          terraform output -json allowed_ports | jq -r '.[]' | while read line; do echo "- $line" >> $GITHUB_STEP_SUMMARY; done
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Note:** Terraform state is stored in the same S3 bucket at \`eks-cluster-infra/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "✅ **VPC is ready for EKS cluster deployment!**" >> $GITHUB_STEP_SUMMARY
