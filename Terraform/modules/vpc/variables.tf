@@ -51,3 +51,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "allowed_ingress_ports" {
+  description = "List of port numbers to allow ingress"
+  type        = list(number)
+  default     = []
+}

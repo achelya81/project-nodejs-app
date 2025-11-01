@@ -211,3 +211,38 @@ resource "aws_security_group_rule" "cluster_inbound" {
   security_group_id        = aws_security_group.eks_cluster.id
   source_security_group_id = aws_security_group.eks_nodes.id
 }
+
+# Security Group for Custom Ingress Rules
+resource "aws_security_group" "custom_ingress" {
+  name        = "${var.vpc_name}-custom-ingress-sg"
+  description = "Security group with custom ingress ports"
+  vpc_id      = aws_vpc.alexander.id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+    description = "Allow all outbound traffic"
+  }
+
+  tags = merge(
+    var.tags,
+    {
+      Name = "${var.vpc_name}-custom-ingress-sg"
+    }
+  )
+}
+
+# Dynamic Ingress Rules for Custom Ports
+resource "aws_security_group_rule" "custom_ingress_rules" {
+  for_each = { for idx, config in local.ingress_ports_config : idx => config }
+
+  type              = "ingress"
+  from_port         = each.value.port
+  to_port           = each.value.port
+  protocol          = each.value.protocol
+  cidr_blocks       = each.value.cidr_blocks
+  description       = each.value.description
+  security_group_id = aws_security_group.custom_ingress.id
+}
