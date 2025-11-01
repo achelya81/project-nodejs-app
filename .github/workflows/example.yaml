@@ -1,4 +1,4 @@
-name: Create S3 Bucket
+name: Example workflow
 
 on:
   workflow_dispatch:
