@@ -29,7 +29,7 @@ on:
         default: us-east-1
 
 env:
-  WORKING_DIR: './Terraform/infrastructure/vpc'
+  WORKING_DIR: './Terraform/infrastructure/cluster_vpc'
 
 jobs:
   deploy:
