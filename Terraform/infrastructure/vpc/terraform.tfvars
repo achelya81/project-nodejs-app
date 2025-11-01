@@ -2,9 +2,8 @@
 vpc_name = "eks-cluster-vpc"
 vpc_cidr = "10.0.0.0/16"
 
-# Subnet Configuration (4 subnets across 2 AZs)
-public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
-private_subnet_cidrs = ["10.0.10.0/24", "10.0.11.0/24"]
+# Availability Zones Configuration
+az_count = 2  
 
 # EKS Configuration
 cluster_name = "eks-cluster"
@@ -14,3 +13,6 @@ enable_nat_gateway = true
 
 # Environment
 environment = "dev"
+
+# Ingress Ports 
+ingress_ports = [22, 80, 443]

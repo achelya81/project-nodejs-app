@@ -1,6 +1,6 @@
 terraform {
   backend "s3" {
-    key     = "eks-cluster-infra/terraform.tfstate"
+    key     = "dev/terraform.tfstate"
     encrypt = true
   }
 }

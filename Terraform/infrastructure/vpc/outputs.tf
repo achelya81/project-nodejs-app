@@ -1,18 +1,3 @@
-output "bucket_id" {
-  description = "The name of the created S3 bucket"
-  value       = module.s3_bucket.bucket_id
-}
-
-output "bucket_arn" {
-  description = "The ARN of the created S3 bucket"
-  value       = module.s3_bucket.bucket_arn
-}
-
-output "bucket_region" {
-  description = "The region of the created S3 bucket"
-  value       = module.s3_bucket.bucket_region
-}
-
 output "vpc_id" {
   description = "The ID of the VPC"
   value       = module.vpc.vpc_id
@@ -51,4 +36,9 @@ output "eks_cluster_role_arn" {
 output "eks_nodes_role_arn" {
   description = "ARN of the EKS node group IAM role"
   value       = module.iam_roles.eks_nodes_role_arn
+}
+
+output "custom_ingress_security_group_id" {
+  description = "Security group ID for custom ingress rules"
+  value       = module.vpc.custom_ingress_security_group_id
 }

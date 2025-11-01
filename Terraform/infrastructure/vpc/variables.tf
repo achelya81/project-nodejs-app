@@ -3,34 +3,10 @@ variable "aws_region" {
   type        = string
 }
 
-variable "bucket_name" {
-  description = "Name of the S3 bucket to create"
-  type        = string
-}
-
 variable "environment" {
   description = "Environment name (e.g., dev, staging, prod)"
   type        = string
   default     = "dev"
-}
-
-# S3 Bucket Variables
-variable "s3_versioning_enabled" {
-  description = "Enable versioning for S3 bucket"
-  type        = bool
-  default     = true
-}
-
-variable "s3_sse_algorithm" {
-  description = "Server-side encryption algorithm for S3"
-  type        = string
-  default     = "AES256"
-}
-
-variable "s3_block_public_access" {
-  description = "Block public access to S3 bucket"
-  type        = bool
-  default     = true
 }
 
 # VPC Variables
@@ -45,18 +21,19 @@ variable "vpc_cidr" {
 }
 
 variable "availability_zones" {
-  description = "List of availability zones"
+  description = "List of availability zones (auto-generated if not provided)"
   type        = list(string)
+  default     = []
 }
 
-variable "public_subnet_cidrs" {
-  description = "CIDR blocks for public subnets"
-  type        = list(string)
-}
-
-variable "private_subnet_cidrs" {
-  description = "CIDR blocks for private subnets"
-  type        = list(string)
+variable "az_count" {
+  description = "Number of availability zones to use"
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.az_count >= 2 && var.az_count <= 6
+    error_message = "az_count must be between 2 and 6 for high availability"
+  }
 }
 
 variable "enable_nat_gateway" {
@@ -80,4 +57,11 @@ variable "enable_dns_support" {
 variable "cluster_name" {
   description = "Name of the EKS cluster"
   type        = string
+}
+
+# Security Variables
+variable "ingress_ports" {
+  description = "List of port numbers to allow ingress (defaults: tcp, 0.0.0.0/0, auto-description)"
+  type        = list(number)
+  default     = []
 }
