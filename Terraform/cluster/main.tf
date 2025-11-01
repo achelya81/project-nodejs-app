@@ -24,30 +24,3 @@ module "s3_bucket" {
 
   tags = local.s3_bucket_tags
 }
-
-module "vpc" {
-  source = "../modules/vpc"
-
-  vpc_name             = var.vpc_name
-  vpc_cidr             = var.vpc_cidr
-  availability_zones   = var.availability_zones
-  public_subnet_cidrs  = var.public_subnet_cidrs
-  private_subnet_cidrs = var.private_subnet_cidrs
-  enable_nat_gateway   = var.enable_nat_gateway
-  enable_dns_hostnames = var.enable_dns_hostnames
-  enable_dns_support   = var.enable_dns_support
-  cluster_name         = var.cluster_name
-
-  tags = local.vpc_tags
-
-  depends_on = [module.s3_bucket]
-}
-
-module "iam_roles" {
-  source = "../modules/iam_roles"
-
-  cluster_name = var.cluster_name
-  tags         = local.common_tags
-
-  depends_on = [module.s3_bucket]
-}
