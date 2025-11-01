@@ -6,7 +6,7 @@ on:
       bucket_name:
         description: "S3 bucket name"
         required: true
-        default: "super-unique-s3-bucket-name"
+        default: "super-unique-s3-bucket-name-456456456456"
         type: string
       region:
         description: "AWS region"
