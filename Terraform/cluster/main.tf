@@ -73,15 +73,3 @@ module "eks" {
     module.iam_roles_basic
   ]
 }
-
-# IAM Roles Module (IRSA roles with OIDC)
-module "iam_roles_irsa" {
-  source = "../modules/iam_roles"
-
-  cluster_name      = var.cluster_name
-  oidc_provider_arn = module.eks.oidc_provider_arn
-  oidc_provider     = module.eks.oidc_provider
-  tags              = local.common_tags
-
-  depends_on = [module.eks]
-}
