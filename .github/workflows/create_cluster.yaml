@@ -1,4 +1,4 @@
-name: Deploy Complete EKS Cluster 
+name: Deploy Complete EKS Cluster
 
 on:
   workflow_dispatch:
@@ -36,30 +36,6 @@ on:
           - staging-vpc
           - development-vpc
         default: eks-cluster-vpc
-      vpc_cidr:
-        description: "VPC CIDR block"
-        required: true
-        type: string
-        default: "10.0.0.0/16"
-      az_count:
-        description: "Number of availability zones"
-        required: true
-        type: choice
-        options:
-          - "2"
-          - "3"
-          - "4"
-        default: "2"
-      enable_nat_gateway:
-        description: "Enable NAT Gateway"
-        required: true
-        type: boolean
-        default: true
-      ingress_ports:
-        description: "Comma-separated list of ingress ports (e.g., 22,80,443)"
-        required: false
-        type: string
-        default: "22,80,443"
       cluster_name:
         description: "EKS cluster name"
         required: true
@@ -128,25 +104,6 @@ jobs:
             exit 1
           fi
 
-      - name: Get Availability Zones
-        id: azs
-        run: |
-          AZS=$(aws ec2 describe-availability-zones --region ${{ inputs.region }} --query "AvailabilityZones[0:${{ inputs.az_count }}].ZoneName" --output json | jq -c .)
-          echo "zones=$AZS" >> $GITHUB_OUTPUT
-          echo "Availability Zones: $AZS"
-
-      - name: Process Ingress Ports
-        id: ports
-        run: |
-          PORTS_INPUT="${{ inputs.ingress_ports }}"
-          if [ -z "$PORTS_INPUT" ]; then
-            PORTS_JSON="[]"
-          else
-            PORTS_JSON=$(echo "$PORTS_INPUT" | tr ',' '\n' | jq -R . | jq -s 'map(tonumber)')
-          fi
-          echo "ports=$PORTS_JSON" >> $GITHUB_OUTPUT
-          echo "Ingress Ports: $PORTS_JSON"
-
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -166,11 +123,6 @@ jobs:
           terraform plan \
             -var="aws_region=${{ inputs.region }}" \
             -var="vpc_name=${{ inputs.vpc_name }}" \
-            -var="vpc_cidr=${{ inputs.vpc_cidr }}" \
-            -var="az_count=${{ inputs.az_count }}" \
-            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
-            -var="enable_nat_gateway=${{ inputs.enable_nat_gateway }}" \
-            -var='ingress_ports=${{ steps.ports.outputs.ports }}' \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
@@ -184,11 +136,6 @@ jobs:
           terraform apply -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
             -var="vpc_name=${{ inputs.vpc_name }}" \
-            -var="vpc_cidr=${{ inputs.vpc_cidr }}" \
-            -var="az_count=${{ inputs.az_count }}" \
-            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
-            -var="enable_nat_gateway=${{ inputs.enable_nat_gateway }}" \
-            -var='ingress_ports=${{ steps.ports.outputs.ports }}' \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
@@ -202,11 +149,6 @@ jobs:
           terraform destroy -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
             -var="vpc_name=${{ inputs.vpc_name }}" \
-            -var="vpc_cidr=${{ inputs.vpc_cidr }}" \
-            -var="az_count=${{ inputs.az_count }}" \
-            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
-            -var="enable_nat_gateway=${{ inputs.enable_nat_gateway }}" \
-            -var='ingress_ports=${{ steps.ports.outputs.ports }}' \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
@@ -237,8 +179,6 @@ jobs:
           echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
           echo "**VPC CIDR:** \`$(terraform output -raw vpc_cidr)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Availability Zones:** ${{ inputs.az_count }}" >> $GITHUB_STEP_SUMMARY
-          echo "**NAT Gateway:** ${{ inputs.enable_nat_gateway }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Subnets" >> $GITHUB_STEP_SUMMARY
           echo "**Public Subnets:** \`$(terraform output -json public_subnet_ids | jq -r 'join(", ")')\`" >> $GITHUB_STEP_SUMMARY
