@@ -1,4 +1,4 @@
-name: Deploy Complete EKS Cluster (VPC + EKS)
+name: Deploy Complete EKS Cluster 
 
 on:
   workflow_dispatch:
