@@ -8,19 +8,20 @@ variable "vpc_cidr" {
   type        = string
 }
 
+variable "az_count" {
+  description = "Number of availability zones to use"
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.az_count >= 2 && var.az_count <= 6
+    error_message = "az_count must be between 2 and 6 for high availability."
+  }
+}
+
 variable "availability_zones" {
-  description = "List of availability zones"
+  description = "List of availability zones (optional - will auto-select if not provided)"
   type        = list(string)
-}
-
-variable "public_subnet_cidrs" {
-  description = "CIDR blocks for public subnets"
-  type        = list(string)
-}
-
-variable "private_subnet_cidrs" {
-  description = "CIDR blocks for private subnets"
-  type        = list(string)
+  default     = []
 }
 
 variable "enable_nat_gateway" {

@@ -9,11 +9,6 @@ variable "cluster_version" {
   default     = "1.28"
 }
 
-variable "vpc_id" {
-  description = "VPC ID where EKS cluster will be deployed"
-  type        = string
-}
-
 variable "subnet_ids" {
   description = "List of subnet IDs for the EKS cluster"
   type        = list(string)
@@ -34,11 +29,6 @@ variable "node_role_arn" {
   type        = string
 }
 
-variable "node_security_group_id" {
-  description = "Security group ID for the EKS nodes"
-  type        = string
-}
-
 variable "node_group_name" {
   description = "Name of the EKS node group"
   type        = string
@@ -52,15 +42,15 @@ variable "node_desired_size" {
 }
 
 variable "node_min_size" {
-  description = "Minimum number of worker nodes"
+  description = "Minimum number of worker nodes (optional - auto-calculated if not provided)"
   type        = number
-  default     = 1
+  default     = null
 }
 
 variable "node_max_size" {
-  description = "Maximum number of worker nodes"
+  description = "Maximum number of worker nodes (optional - auto-calculated if not provided)"
   type        = number
-  default     = 4
+  default     = null
 }
 
 variable "node_instance_types" {

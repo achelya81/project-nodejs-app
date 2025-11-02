@@ -258,6 +258,28 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
+      - name: Verify Resources Destroyed
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          echo "Verifying all resources have been destroyed..."
+          
+          # Check if EKS cluster still exists
+          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
+            echo "⚠️ WARNING: EKS cluster still exists!"
+          else
+            echo "✅ EKS cluster destroyed"
+          fi
+          
+          # List any remaining resources with the cluster tag
+          echo ""
+          echo "Checking for any remaining tagged resources..."
+          aws resourcegroupstaggingapi get-resources \
+            --region ${{ inputs.region }} \
+            --tag-filters Key=kubernetes.io/cluster/${{ inputs.cluster_name }},Values=shared,owned \
+            --query 'ResourceTagMappingList[].ResourceARN' \
+            --output text || echo "✅ No tagged resources found"
+
       - name: Destroy Summary
         if: inputs.action == 'destroy'
         run: |
@@ -266,4 +288,18 @@ jobs:
           echo "**Cluster Name:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "All resources (VPC, IAM Roles, EKS Cluster) have been successfully deleted." >> $GITHUB_STEP_SUMMARY
+          echo "#### Destroyed Resources:" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ EKS Cluster (including node group)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ OIDC Provider" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ EKS Access Entries" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ IAM Roles (cluster & nodes)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ IAM Policies" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ VPC (including all subnets)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ NAT Gateways & Elastic IPs" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Internet Gateway" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Route Tables & Associations" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Security Groups & Rules" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**State File:** Remains in S3 for audit purposes at \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All infrastructure resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY

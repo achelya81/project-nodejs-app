@@ -13,20 +13,14 @@ provider "aws" {
   region = var.aws_region
 }
 
-# Data source to get available availability zones
-data "aws_availability_zones" "available" {
-  state = "available"
-}
-
 # VPC Module
 module "vpc" {
   source = "../modules/vpc"
 
   vpc_name              = var.vpc_name
   vpc_cidr              = var.vpc_cidr
-  availability_zones    = local.availability_zones
-  public_subnet_cidrs   = local.public_subnet_cidrs
-  private_subnet_cidrs  = local.private_subnet_cidrs
+  az_count              = var.az_count
+  availability_zones    = var.availability_zones
   enable_nat_gateway    = var.enable_nat_gateway
   enable_dns_hostnames  = var.enable_dns_hostnames
   enable_dns_support    = var.enable_dns_support
@@ -50,16 +44,14 @@ module "eks" {
 
   cluster_name               = var.cluster_name
   cluster_version            = var.cluster_version
-  vpc_id                     = module.vpc.vpc_id
   subnet_ids                 = module.vpc.private_subnet_ids
   cluster_role_arn           = module.iam_roles_basic.eks_cluster_role_arn
   cluster_security_group_id  = module.vpc.eks_cluster_security_group_id
   node_role_arn              = module.iam_roles_basic.eks_nodes_role_arn
-  node_security_group_id     = module.vpc.eks_nodes_security_group_id
   node_group_name            = var.node_group_name
   node_desired_size          = var.node_desired_size
-  node_min_size              = local.node_min_size
-  node_max_size              = local.node_max_size
+  node_min_size              = var.node_min_size
+  node_max_size              = var.node_max_size
   node_instance_types        = var.node_instance_types
   node_disk_size             = var.node_disk_size
   enable_cluster_log_types   = var.enable_cluster_log_types
@@ -74,4 +66,3 @@ module "eks" {
     module.iam_roles_basic
   ]
 }
-
