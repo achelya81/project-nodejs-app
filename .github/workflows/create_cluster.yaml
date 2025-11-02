@@ -1,4 +1,4 @@
-name: Create VPC EKS Cluster 
+name: Create VPC and EKS Cluster 
 
 on:
   workflow_dispatch:
@@ -149,7 +149,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
-            -var='vm_public_ip="${{ inputs.vm_public_ip }}"'
+            -var="vm_public_ip=${{ inputs.vm_public_ip }}"
 
       - name: Terraform Apply
         if: inputs.action == 'apply'
@@ -162,7 +162,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
-            -var='vm_public_ip="${{ inputs.vm_public_ip }}"'
+            -var="vm_public_ip=${{ inputs.vm_public_ip }}"
           echo "Infrastructure deployed successfully!"
 
       - name: Verify State File in S3
@@ -201,7 +201,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
-            -var='vm_public_ip="${{ inputs.vm_public_ip }}"'
+            -var="vm_public_ip=${{ inputs.vm_public_ip }}"
           echo "Infrastructure destroyed successfully!"
 
       - name: Configure kubectl
