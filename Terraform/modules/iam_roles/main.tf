@@ -77,8 +77,8 @@ resource "aws_iam_role_policy_attachment" "cloudwatch_logs" {
   role       = aws_iam_role.eks_nodes.name
 }
 
-# EBS CSI Driver for persistent volumes (databases)
-resource "aws_iam_role_policy_attachment" "ebs_csi_driver" {
+# EBS CSI Driver for persistent volumes (databases) - attached to node role
+resource "aws_iam_role_policy_attachment" "ebs_csi_driver_node" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
   role       = aws_iam_role.eks_nodes.name
 }
