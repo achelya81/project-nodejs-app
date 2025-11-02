@@ -127,6 +127,18 @@ variable "endpoint_public_access" {
   default     = true
 }
 
+variable "public_access_cidrs" {
+  description = "List of CIDR blocks that can access the public API server endpoint (e.g., your VM IP, GitHub Actions IPs)"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "vm_public_ip" {
+  description = "Your VM's public IP address in CIDR format (e.g., 1.2.3.4/32)"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
 variable "cluster_creator_user" {
   description = "IAM user name that should have admin access to the cluster (leave empty to skip)"
   type        = string

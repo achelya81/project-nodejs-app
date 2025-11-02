@@ -19,3 +19,8 @@ environment = "dev"
 # Cluster Access - Set your IAM username here for admin access
 # Example: cluster_creator_user = "your-iam-username"
 cluster_creator_user = "eks-terraform-user"
+
+# Public Access IP Restrictions
+# GitHub Actions IPs are automatically added from locals.tf
+# You can override by setting vm_public_ip in the workflow input
+# Or set it here: vm_public_ip = "1.2.3.4/32"
