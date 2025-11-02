@@ -50,11 +50,11 @@ on:
         required: true
         type: choice
         options:
+          - t2.micro
+          - t2.small
           - t3.small
           - t3.medium
-          - t3.large
-          - t3.xlarge
-        default: t3.medium
+        default: t2.micro
       node_disk_size:
         description: "Disk size in GiB for worker nodes"
         required: true
