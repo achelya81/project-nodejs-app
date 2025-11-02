@@ -1,4 +1,4 @@
-name: Deploy Complete EKS Cluster
+name: Deploy Complete EKS Cluster 
 
 on:
   workflow_dispatch:
@@ -26,16 +26,6 @@ on:
           - us-west-2
           - ca-central-1
         default: us-east-1
-      vpc_name:
-        description: "VPC name"
-        required: true
-        type: choice
-        options:
-          - eks-cluster-vpc
-          - production-vpc
-          - staging-vpc
-          - development-vpc
-        default: eks-cluster-vpc
       cluster_name:
         description: "EKS cluster name"
         required: true
@@ -122,7 +112,6 @@ jobs:
         run: |
           terraform plan \
             -var="aws_region=${{ inputs.region }}" \
-            -var="vpc_name=${{ inputs.vpc_name }}" \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
@@ -135,7 +124,6 @@ jobs:
         run: |
           terraform apply -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
-            -var="vpc_name=${{ inputs.vpc_name }}" \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
@@ -148,7 +136,6 @@ jobs:
         run: |
           terraform destroy -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
-            -var="vpc_name=${{ inputs.vpc_name }}" \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
@@ -175,7 +162,6 @@ jobs:
           echo "### Complete EKS Cluster Deployed! 🚀" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### VPC Configuration" >> $GITHUB_STEP_SUMMARY
-          echo "**VPC Name:** \`${{ inputs.vpc_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
           echo "**VPC CIDR:** \`$(terraform output -raw vpc_cidr)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
@@ -221,7 +207,6 @@ jobs:
         run: |
           echo "### Complete EKS Cluster Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**VPC Name:** \`${{ inputs.vpc_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster Name:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
