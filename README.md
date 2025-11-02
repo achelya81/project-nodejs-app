@@ -42,3 +42,62 @@
   |______|______|_|  \_____\___/  \__,_|\___|_|    
 ```                                                    
 
+
+## IAM Roles Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     EKS Cluster                              │
+│                                                              │
+│  ┌────────────────────────────────────────────────────┐    │
+│  │  Control Plane                                      │    │
+│  │  Role: eks-cluster-role                            │    │
+│  │  - AmazonEKSClusterPolicy                          │    │
+│  │  - AmazonEKSVPCResourceController                  │    │
+│  └────────────────────────────────────────────────────┘    │
+│                                                              │
+│  ┌────────────────────────────────────────────────────┐    │
+│  │  Worker Nodes (EC2)                                │    │
+│  │  Role: eks-node-group-role                         │    │
+│  │  - AmazonEKSWorkerNodePolicy                       │    │
+│  │  - AmazonEKS_CNI_Policy                            │    │
+│  │  - AmazonEC2ContainerRegistryPowerUser             │    │
+│  │  - CloudWatchAgentServerPolicy                     │    │
+│  │  - AmazonEBSCSIDriverPolicy                        │    │
+│  │  - Custom Secrets Manager Policy                   │    │
+│  │                                                     │    │
+│  │  ┌──────────────────────────────────────────┐     │    │
+│  │  │  Pods (via IRSA)                         │     │    │
+│  │  │                                           │     │    │
+│  │  │  ┌────────────────────────────────┐      │     │    │
+│  │  │  │ AWS Load Balancer Controller   │      │     │    │
+│  │  │  │ Role: aws-lb-controller        │      │     │    │
+│  │  │  │ - Create/Manage ALB/NLB        │      │     │    │
+│  │  │  │ - Manage Target Groups         │      │     │    │
+│  │  │  │ - Configure Security Groups    │      │     │    │
+│  │  │  └────────────────────────────────┘      │     │    │
+│  │  │                                           │     │    │
+│  │  │  ┌────────────────────────────────┐      │     │    │
+│  │  │  │ EBS CSI Driver                 │      │     │    │
+│  │  │  │ Role: ebs-csi-driver           │      │     │    │
+│  │  │  │ - Create/Attach EBS Volumes    │      │     │    │
+│  │  │  │ - Manage Snapshots             │      │     │    │
+│  │  │  │ - Volume Encryption            │      │     │    │
+│  │  │  └────────────────────────────────┘      │     │    │
+│  │  │                                           │     │    │
+│  │  │  ┌────────────────────────────────┐      │     │    │
+│  │  │  │ Your Node.js App               │      │     │    │
+│  │  │  │ - Access ECR                   │      │     │    │
+│  │  │  │ - Write CloudWatch Logs        │      │     │    │
+│  │  │  │ - Read Secrets Manager         │      │     │    │
+│  │  │  └────────────────────────────────┘      │     │    │
+│  │  │                                           │     │    │
+│  │  │  ┌────────────────────────────────┐      │     │    │
+│  │  │  │ Database (PostgreSQL/MySQL)    │      │     │    │
+│  │  │  │ - Persistent EBS Volume        │      │     │    │
+│  │  │  │ - Encrypted Storage            │      │     │    │
+│  │  │  └────────────────────────────────┘      │     │    │
+│  │  └──────────────────────────────────────────┘     │    │
+│  └────────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────────┘
+```

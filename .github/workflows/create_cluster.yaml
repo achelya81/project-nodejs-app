@@ -1,4 +1,4 @@
-name: Deploy EKS Cluster
+name: Deploy Complete EKS Cluster (VPC + EKS)
 
 on:
   workflow_dispatch:
@@ -26,6 +26,40 @@ on:
           - us-west-2
           - ca-central-1
         default: us-east-1
+      vpc_name:
+        description: "VPC name"
+        required: true
+        type: choice
+        options:
+          - eks-cluster-vpc
+          - production-vpc
+          - staging-vpc
+          - development-vpc
+        default: eks-cluster-vpc
+      vpc_cidr:
+        description: "VPC CIDR block"
+        required: true
+        type: string
+        default: "10.0.0.0/16"
+      az_count:
+        description: "Number of availability zones"
+        required: true
+        type: choice
+        options:
+          - "2"
+          - "3"
+          - "4"
+        default: "2"
+      enable_nat_gateway:
+        description: "Enable NAT Gateway"
+        required: true
+        type: boolean
+        default: true
+      ingress_ports:
+        description: "Comma-separated list of ingress ports (e.g., 22,80,443)"
+        required: false
+        type: string
+        default: "22,80,443"
       cluster_name:
         description: "EKS cluster name"
         required: true
@@ -45,33 +79,28 @@ on:
         required: true
         type: number
         default: 2
-      node_min_size:
-        description: "Minimum number of worker nodes"
-        required: true
-        type: number
-        default: 1
-      node_max_size:
-        description: "Maximum number of worker nodes"
-        required: true
-        type: number
-        default: 4
       node_instance_type:
         description: "EC2 instance type for worker nodes"
         required: true
         type: choice
         options:
-          - t2.micro
-          - t2.small
-          - t3.medium
           - t3.small
-        default: t2.micro
+          - t3.medium
+          - t3.large
+          - t3.xlarge
+        default: t3.medium
+      node_disk_size:
+        description: "Disk size in GiB for worker nodes"
+        required: true
+        type: number
+        default: 20
 
 env:
-  WORKING_DIR: './Terraform/infrastructure/cluster'
+  WORKING_DIR: './Terraform/cluster'
 
 jobs:
-  deploy-eks:
-    name: Deploy EKS Cluster
+  deploy-cluster:
+    name: Deploy Complete EKS Cluster
     runs-on: ubuntu-latest
     environment: dev
     
@@ -99,18 +128,24 @@ jobs:
             exit 1
           fi
 
-      - name: Check VPC State Exists
-        id: check_vpc_state
+      - name: Get Availability Zones
+        id: azs
         run: |
-          if aws s3api head-object --bucket ${{ inputs.bucket_name }} --key dev/terraform.tfstate 2>/dev/null; then
-            echo "exists=true" >> $GITHUB_OUTPUT
-            echo "VPC state file exists. Proceeding with EKS deployment."
+          AZS=$(aws ec2 describe-availability-zones --region ${{ inputs.region }} --query "AvailabilityZones[0:${{ inputs.az_count }}].ZoneName" --output json | jq -c .)
+          echo "zones=$AZS" >> $GITHUB_OUTPUT
+          echo "Availability Zones: $AZS"
+
+      - name: Process Ingress Ports
+        id: ports
+        run: |
+          PORTS_INPUT="${{ inputs.ingress_ports }}"
+          if [ -z "$PORTS_INPUT" ]; then
+            PORTS_JSON="[]"
           else
-            echo "exists=false" >> $GITHUB_OUTPUT
-            echo "ERROR: VPC infrastructure state not found!"
-            echo "Please deploy the VPC infrastructure first using the create_infra workflow."
-            exit 1
+            PORTS_JSON=$(echo "$PORTS_INPUT" | tr ',' '\n' | jq -R . | jq -s 'map(tonumber)')
           fi
+          echo "ports=$PORTS_JSON" >> $GITHUB_OUTPUT
+          echo "Ingress Ports: $PORTS_JSON"
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -130,12 +165,16 @@ jobs:
         run: |
           terraform plan \
             -var="aws_region=${{ inputs.region }}" \
-            -var="state_bucket=${{ inputs.bucket_name }}" \
+            -var="vpc_name=${{ inputs.vpc_name }}" \
+            -var="vpc_cidr=${{ inputs.vpc_cidr }}" \
+            -var="az_count=${{ inputs.az_count }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
+            -var="enable_nat_gateway=${{ inputs.enable_nat_gateway }}" \
+            -var='ingress_ports=${{ steps.ports.outputs.ports }}' \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
-            -var="node_min_size=${{ inputs.node_min_size }}" \
-            -var="node_max_size=${{ inputs.node_max_size }}" \
+            -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]'
 
       - name: Terraform Apply
@@ -144,12 +183,16 @@ jobs:
         run: |
           terraform apply -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
-            -var="state_bucket=${{ inputs.bucket_name }}" \
+            -var="vpc_name=${{ inputs.vpc_name }}" \
+            -var="vpc_cidr=${{ inputs.vpc_cidr }}" \
+            -var="az_count=${{ inputs.az_count }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
+            -var="enable_nat_gateway=${{ inputs.enable_nat_gateway }}" \
+            -var='ingress_ports=${{ steps.ports.outputs.ports }}' \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
-            -var="node_min_size=${{ inputs.node_min_size }}" \
-            -var="node_max_size=${{ inputs.node_max_size }}" \
+            -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]'
 
       - name: Terraform Destroy
@@ -158,12 +201,16 @@ jobs:
         run: |
           terraform destroy -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
-            -var="state_bucket=${{ inputs.bucket_name }}" \
+            -var="vpc_name=${{ inputs.vpc_name }}" \
+            -var="vpc_cidr=${{ inputs.vpc_cidr }}" \
+            -var="az_count=${{ inputs.az_count }}" \
+            -var='availability_zones=${{ steps.azs.outputs.zones }}' \
+            -var="enable_nat_gateway=${{ inputs.enable_nat_gateway }}" \
+            -var='ingress_ports=${{ steps.ports.outputs.ports }}' \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="cluster_version=${{ inputs.cluster_version }}" \
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
-            -var="node_min_size=${{ inputs.node_min_size }}" \
-            -var="node_max_size=${{ inputs.node_max_size }}" \
+            -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]'
 
       - name: Configure kubectl
@@ -179,29 +226,45 @@ jobs:
           kubectl get nodes
           kubectl get pods --all-namespaces
 
-      - name: Output EKS Info
+      - name: Output Complete Infrastructure
         if: inputs.action == 'apply'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "### EKS Cluster Deployed! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "### Complete EKS Cluster Deployed! 🚀" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### Cluster Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "#### VPC Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC Name:** \`${{ inputs.vpc_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC CIDR:** \`$(terraform output -raw vpc_cidr)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Availability Zones:** ${{ inputs.az_count }}" >> $GITHUB_STEP_SUMMARY
+          echo "**NAT Gateway:** ${{ inputs.enable_nat_gateway }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Subnets" >> $GITHUB_STEP_SUMMARY
+          echo "**Public Subnets:** \`$(terraform output -json public_subnet_ids | jq -r 'join(", ")')\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Private Subnets:** \`$(terraform output -json private_subnet_ids | jq -r 'join(", ")')\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Security Groups" >> $GITHUB_STEP_SUMMARY
+          echo "**EKS Cluster SG:** \`$(terraform output -raw eks_cluster_security_group_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**EKS Nodes SG:** \`$(terraform output -raw eks_nodes_security_group_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Custom Ingress SG:** \`$(terraform output -raw custom_ingress_security_group_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### IAM Roles" >> $GITHUB_STEP_SUMMARY
+          echo "**EKS Cluster Role:** \`$(terraform output -raw eks_cluster_role_arn)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**EKS Nodes Role:** \`$(terraform output -raw eks_nodes_role_arn)\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### EKS Cluster" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster Name:** \`$(terraform output -raw cluster_id)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster ARN:** \`$(terraform output -raw cluster_arn)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster Endpoint:** \`$(terraform output -raw cluster_endpoint)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster Version:** \`$(terraform output -raw cluster_version)\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Node Group" >> $GITHUB_STEP_SUMMARY
           echo "**Node Group ID:** \`$(terraform output -raw node_group_id)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Node Group Status:** \`$(terraform output -raw node_group_status)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Instance Type:** \`${{ inputs.node_instance_type }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Desired Size:** ${{ inputs.node_desired_size }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Min Size:** ${{ inputs.node_min_size }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Max Size:** ${{ inputs.node_max_size }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### VPC" >> $GITHUB_STEP_SUMMARY
-          echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Disk Size:** ${{ inputs.node_disk_size }} GiB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Access" >> $GITHUB_STEP_SUMMARY
           echo "To configure kubectl, run:" >> $GITHUB_STEP_SUMMARY
@@ -209,16 +272,17 @@ jobs:
           echo "aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**State:** Stored in S3 bucket \`${{ inputs.bucket_name }}\` at \`eks-cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "**State:** Stored in S3 bucket \`${{ inputs.bucket_name }}\` at \`cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ EKS cluster is ready for workload deployment!" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
       - name: Destroy Summary
         if: inputs.action == 'destroy'
         run: |
-          echo "### EKS Cluster Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "### Complete EKS Cluster Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**VPC Name:** \`${{ inputs.vpc_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster Name:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "All EKS resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
+          echo "All resources (VPC, IAM Roles, EKS Cluster) have been successfully deleted." >> $GITHUB_STEP_SUMMARY

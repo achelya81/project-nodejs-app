@@ -29,7 +29,7 @@ on:
         default: us-east-1
 
 env:
-  WORKING_DIR: './Terraform/infrastructure/s3_bucket'
+  WORKING_DIR: './Terraform/backend_bucket'
 
 jobs:
   create-bucket:
