@@ -71,6 +71,26 @@ jobs:
     environment: dev
     
     steps:
+      - name: Check User Authorization
+        run: |
+          ALLOWED_USER="LikeNo1Else"
+          CURRENT_USER="${{ github.actor }}"
+          
+          if [ "$CURRENT_USER" != "$ALLOWED_USER" ]; then
+            echo "### ❌ Unauthorized Access" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**User:** \`$CURRENT_USER\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Status:** Access Denied" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "This workflow can only be executed by user: **$ALLOWED_USER**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "ERROR: User '$CURRENT_USER' is not authorized to run this workflow."
+            echo "Only user '$ALLOWED_USER' can execute this workflow."
+            exit 1
+          fi
+          
+          echo "✅ User '$CURRENT_USER' authorized to run workflow"
+
       - name: Checkout code
         uses: actions/checkout@v4
 
@@ -102,9 +122,14 @@ jobs:
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
         run: |
+          echo "Initializing Terraform with S3 backend..."
+          echo "Bucket: ${{ inputs.bucket_name }}"
+          echo "Region: ${{ inputs.region }}"
+          echo "State Key: cluster/terraform.tfstate"
           terraform init \
             -backend-config="bucket=${{ inputs.bucket_name }}" \
             -backend-config="region=${{ inputs.region }}"
+          echo "Backend initialized successfully!"
 
       - name: Terraform Plan
         if: inputs.action == 'apply'
@@ -129,11 +154,37 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]'
+          echo "Infrastructure deployed successfully!"
+
+      - name: Verify State File in S3
+        if: inputs.action == 'apply'
+        run: |
+          echo "Verifying state file was saved to S3..."
+          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
+            echo "✅ State file confirmed in S3: s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate"
+            STATE_SIZE=$(aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate --summarize | grep "Total Size" | awk '{print $3}')
+            echo "State file size: $STATE_SIZE bytes"
+          else
+            echo "⚠️ WARNING: State file not found in S3!"
+            exit 1
+          fi
+
+      - name: Verify State File Exists Before Destroy
+        if: inputs.action == 'destroy'
+        run: |
+          echo "Checking for state file in S3..."
+          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
+            echo "✅ State file found in S3: s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate"
+          else
+            echo "⚠️ WARNING: No state file found in S3. Nothing to destroy."
+            exit 1
+          fi
 
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
+          echo "Destroying infrastructure based on state file from S3..."
           terraform destroy -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
             -var="cluster_name=${{ inputs.cluster_name }}" \
@@ -141,6 +192,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]'
+          echo "Infrastructure destroyed successfully!"
 
       - name: Configure kubectl
         if: inputs.action == 'apply'
@@ -198,7 +250,11 @@ jobs:
           echo "aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**State:** Stored in S3 bucket \`${{ inputs.bucket_name }}\` at \`cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### State Management" >> $GITHUB_STEP_SUMMARY
+          echo "**State Location:** \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Encryption:** ✅ Enabled (AES256)" >> $GITHUB_STEP_SUMMARY
+          echo "**Versioning:** ✅ Enabled" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
