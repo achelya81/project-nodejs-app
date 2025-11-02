@@ -25,4 +25,8 @@ locals {
 
   # Use provided AZs or take first az_count from available zones
   availability_zones = length(var.availability_zones) > 0 ? slice(var.availability_zones, 0, var.az_count) : var.availability_zones
+
+  # Auto-calculate min/max sizes based on desired size if not provided
+  node_min_size = var.node_min_size != null ? var.node_min_size : max(1, var.node_desired_size - 1)
+  node_max_size = var.node_max_size != null ? var.node_max_size : var.node_desired_size + 2
 }

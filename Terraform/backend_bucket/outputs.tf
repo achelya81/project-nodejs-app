@@ -1,14 +1,14 @@
 output "bucket_id" {
   description = "The name of the bucket"
-  value       = aws_s3_bucket.main.id
+  value       = module.s3_backend.bucket_id
 }
 
 output "bucket_arn" {
   description = "The ARN of the bucket"
-  value       = aws_s3_bucket.main.arn
+  value       = module.s3_backend.bucket_arn
 }
 
 output "bucket_region" {
   description = "The AWS region this bucket resides in"
-  value       = aws_s3_bucket.main.region
+  value       = module.s3_backend.bucket_region
 }

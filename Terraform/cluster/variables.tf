@@ -39,6 +39,7 @@ variable "az_count" {
 variable "enable_nat_gateway" {
   description = "Enable NAT Gateway for private subnets"
   type        = bool
+  default     = true
 }
 
 variable "enable_dns_hostnames" {
@@ -53,15 +54,75 @@ variable "enable_dns_support" {
   default     = true
 }
 
+# Security Variables
+variable "ingress_ports" {
+  description = "List of port numbers to allow ingress (defaults: tcp, 0.0.0.0/0, auto-description)"
+  type        = list(number)
+  default     = []
+}
+
 # EKS Variables
 variable "cluster_name" {
   description = "Name of the EKS cluster"
   type        = string
 }
 
-# Security Variables
-variable "ingress_ports" {
-  description = "List of port numbers to allow ingress (defaults: tcp, 0.0.0.0/0, auto-description)"
-  type        = list(number)
-  default     = []
+variable "cluster_version" {
+  description = "Kubernetes version to use for the EKS cluster"
+  type        = string
+  default     = "1.28"
+}
+
+variable "node_group_name" {
+  description = "Name of the EKS node group"
+  type        = string
+  default     = "default"
+}
+
+variable "node_desired_size" {
+  description = "Desired number of worker nodes"
+  type        = number
+  default     = 2
+}
+
+variable "node_min_size" {
+  description = "Minimum number of worker nodes (auto-calculated based on desired size)"
+  type        = number
+  default     = null
+}
+
+variable "node_max_size" {
+  description = "Maximum number of worker nodes (auto-calculated based on desired size)"
+  type        = number
+  default     = null
+}
+
+variable "node_instance_types" {
+  description = "List of instance types for the node group"
+  type        = list(string)
+  default     = ["t3.medium"]
+}
+
+variable "node_disk_size" {
+  description = "Disk size in GiB for worker nodes"
+  type        = number
+  default     = 20
+}
+
+variable "enable_cluster_log_types" {
+  description = "List of control plane logging types to enable"
+  type        = list(string)
+  default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+}
+
+variable "endpoint_private_access" {
+  description = "Enable private API server endpoint"
+  type        = bool
+  default     = true
+}
+
+variable "endpoint_public_access" {
+  description = "Enable public API server endpoint"
+  type        = bool
+  default     = true
 }

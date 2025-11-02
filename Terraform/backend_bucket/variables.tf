@@ -1,5 +1,5 @@
 variable "bucket_name" {
-  description = "Name of the S3 bucket"
+  description = "Name of the S3 bucket for Terraform backend state"
   type        = string
 }
 
