@@ -64,3 +64,33 @@ resource "aws_iam_openid_connect_provider" "cluster" {
     }
   )
 }
+
+# Get current AWS caller identity
+data "aws_caller_identity" "current" {}
+
+# EKS Access Entry for the IAM principal that creates the cluster
+resource "aws_eks_access_entry" "cluster_creator" {
+  count = var.cluster_creator_user != "" ? 1 : 0
+
+  cluster_name      = aws_eks_cluster.alexander.name
+  principal_arn     = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:user/${var.cluster_creator_user}"
+  type              = "STANDARD"
+  kubernetes_groups = []
+
+  depends_on = [aws_eks_cluster.alexander]
+}
+
+# Associate cluster admin policy with the access entry
+resource "aws_eks_access_policy_association" "cluster_creator_admin" {
+  count = var.cluster_creator_user != "" ? 1 : 0
+
+  cluster_name  = aws_eks_cluster.alexander.name
+  principal_arn = aws_eks_access_entry.cluster_creator[0].principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+
+  depends_on = [aws_eks_access_entry.cluster_creator]
+}

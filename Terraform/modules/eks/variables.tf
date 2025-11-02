@@ -98,3 +98,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "cluster_creator_user" {
+  description = "IAM user name that should have admin access to the cluster"
+  type        = string
+  default     = ""
+}

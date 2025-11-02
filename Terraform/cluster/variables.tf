@@ -126,3 +126,9 @@ variable "endpoint_public_access" {
   type        = bool
   default     = true
 }
+
+variable "cluster_creator_user" {
+  description = "IAM user name that should have admin access to the cluster (leave empty to skip)"
+  type        = string
+  default     = ""
+}

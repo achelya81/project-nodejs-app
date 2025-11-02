@@ -65,6 +65,7 @@ module "eks" {
   enable_cluster_log_types   = var.enable_cluster_log_types
   endpoint_private_access    = var.endpoint_private_access
   endpoint_public_access     = var.endpoint_public_access
+  cluster_creator_user       = var.cluster_creator_user
 
   tags = local.common_tags
 
@@ -73,3 +74,4 @@ module "eks" {
     module.iam_roles_basic
   ]
 }
+

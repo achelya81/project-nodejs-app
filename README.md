@@ -1,4 +1,7 @@
 ## Need to write documentation!
+- give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
+- Install on bastion: sudo apt install awscli, sudo apt install kubectl
+
 
 ### Configuration:
  - Remote .state file on s3 bucket - all deployed with terraform with modules

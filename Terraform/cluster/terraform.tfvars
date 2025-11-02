@@ -15,3 +15,7 @@ node_disk_size       = 20
 
 # Environment
 environment = "dev"
+
+# Cluster Access - Set your IAM username here for admin access
+# Example: cluster_creator_user = "your-iam-username"
+cluster_creator_user = "eks-terraform-user"
