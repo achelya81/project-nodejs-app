@@ -13,6 +13,11 @@ provider "aws" {
   region = var.aws_region
 }
 
+# Data source to get available availability zones
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
 # VPC Module
 module "vpc" {
   source = "../modules/vpc"
