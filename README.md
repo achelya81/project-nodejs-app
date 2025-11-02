@@ -1,9 +1,9 @@
-## Need to write documentation!
+##  Documentation
 - give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
 
 
-### Configuration:
+### Configuration of project:
  - Remote .state file on s3 bucket - all deployed with terraform with modules
  - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
  - Self-managed Node group: 1 master, 2 worker
@@ -35,15 +35,6 @@
   └────────────────────────────────────────────┘
 ```
 
-
-```txt
-   ______ _  __     _______           _            
-  |  ____| | \ \   / / ____|         | |           
-  | |__  | |  \ \_/ / |     ___    __| | ___ _ __  
-  |  __| | |   \   /| |    / _ \  / _` |/ _ \ '__| 
-  | |____| |____| | | |___| (_) || (_| |  __/ |    
-  |______|______|_|  \_____\___/  \__,_|\___|_|    
-```                                                    
 
 
 ## IAM Roles Architecture
@@ -104,3 +95,14 @@
 │  └────────────────────────────────────────────────────┘    │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+
+
+```txt
+   ______ _  __     _______           _            
+  |  ____| | \ \   / / ____|         | |           
+  | |__  | |  \ \_/ / |     ___    __| | ___ _ __  
+  |  __| | |   \   /| |    / _ \  / _` |/ _ \ '__| 
+  | |____| |____| | | |___| (_) || (_| |  __/ |    
+  |______|______|_|  \_____\___/  \__,_|\___|_|    
+```  
