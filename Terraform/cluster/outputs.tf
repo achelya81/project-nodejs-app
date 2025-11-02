@@ -45,15 +45,16 @@ output "eks_nodes_role_arn" {
   value       = module.iam_roles_basic.eks_nodes_role_arn
 }
 
-output "aws_load_balancer_controller_role_arn" {
-  description = "ARN of the AWS Load Balancer Controller IAM role"
-  value       = module.iam_roles_irsa.aws_load_balancer_controller_role_arn
-}
+# Commented out - uncomment when iam_roles_irsa module is enabled
+# output "aws_load_balancer_controller_role_arn" {
+#   description = "ARN of the AWS Load Balancer Controller IAM role"
+#   value       = module.iam_roles_irsa.aws_load_balancer_controller_role_arn
+# }
 
-output "ebs_csi_driver_role_arn" {
-  description = "ARN of the EBS CSI Driver IAM role"
-  value       = module.iam_roles_irsa.ebs_csi_driver_role_arn
-}
+# output "ebs_csi_driver_role_arn" {
+#   description = "ARN of the EBS CSI Driver IAM role"
+#   value       = module.iam_roles_irsa.ebs_csi_driver_role_arn
+# }
 
 output "oidc_provider_arn" {
   description = "ARN of the OIDC provider"
