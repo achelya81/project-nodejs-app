@@ -23,12 +23,6 @@ locals {
     "4.175.114.51/32"    # GitHub Actions runner
   ]
 
-  # Combine VM IP with GitHub Actions IPs
-  combined_access_cidrs = concat(
-    var.vm_public_ip != "0.0.0.0/0" ? [var.vm_public_ip] : [],
-    local.github_actions_cidrs
-  )
-
-  # Use combined list if VM IP is specified, otherwise use default from var
-  final_public_access_cidrs = length(local.combined_access_cidrs) > 0 ? local.combined_access_cidrs : var.public_access_cidrs
+  # Combine VM IP with GitHub Actions IPs only if VM IP is not the default
+  final_public_access_cidrs = var.vm_public_ip != "0.0.0.0/0" && var.vm_public_ip != "" ? concat([var.vm_public_ip], local.github_actions_cidrs) : local.github_actions_cidrs
 }
