@@ -12,8 +12,9 @@ on:
           - destroy
         default: apply
       bucket_name:
-        description: "S3 bucket name for Terraform state"
+        description: "S3 bucket name"
         required: true
+        default: "super-unique-s3-bucket-name-777"
         type: string
       region:
         description: "AWS region"
