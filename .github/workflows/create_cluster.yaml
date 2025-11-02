@@ -1,4 +1,4 @@
-name: Deploy Complete EKS Cluster 
+name: Create VPC EKS Cluster 
 
 on:
   workflow_dispatch:
