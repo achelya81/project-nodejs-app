@@ -278,27 +278,292 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
+      - name: Pre-Destroy Cleanup
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          echo "Performing pre-destroy cleanup..."
+          
+          # Get VPC ID from state if available
+          cd ${{ env.WORKING_DIR }}
+          VPC_ID=$(terraform output -raw vpc_id 2>/dev/null || echo "")
+          
+          if [ -n "$VPC_ID" ]; then
+            echo "Found VPC: $VPC_ID"
+            
+            # List Elastic IPs associated with the VPC
+            echo "Checking for Elastic IPs..."
+            aws ec2 describe-addresses --region ${{ inputs.region }} \
+              --filters "Name=domain,Values=vpc" \
+              --query "Addresses[?Tags[?Key=='Name' && contains(Value, 'nat-eip')]].{ID:AllocationId,IP:PublicIp,Name:Tags[?Key=='Name']|[0].Value}" \
+              --output table || true
+          fi
+
       - name: Verify Resources Destroyed
         if: inputs.action == 'destroy'
         continue-on-error: true
         run: |
-          echo "Verifying all resources have been destroyed..."
+          echo "=========================================="
+          echo "Verifying all resources destroyed"
+          echo "=========================================="
           
-          # Check if EKS cluster still exists
-          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
-            echo "⚠️ WARNING: EKS cluster still exists!"
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          
+          # 1. Check EKS Cluster
+          echo ""
+          echo "1. EKS Cluster:"
+          if aws eks describe-cluster --name $CLUSTER_NAME --region ${{ inputs.region }} 2>/dev/null; then
+            echo "   ⚠️ WARNING: EKS cluster still exists!"
           else
-            echo "✅ EKS cluster destroyed"
+            echo "   ✅ EKS cluster destroyed"
           fi
           
-          # List any remaining resources with the cluster tag
+          # 2. Check IAM Roles
           echo ""
-          echo "Checking for any remaining tagged resources..."
-          aws resourcegroupstaggingapi get-resources \
+          echo "2. IAM Roles:"
+          IAM_ROLES=(
+            "${CLUSTER_NAME}-cluster-role"
+            "${CLUSTER_NAME}-node-group-role"
+            "${CLUSTER_NAME}-aws-load-balancer-controller"
+            "${CLUSTER_NAME}-ebs-csi-driver"
+          )
+          
+          ROLES_REMAINING=0
+          for role in "${IAM_ROLES[@]}"; do
+            if aws iam get-role --role-name "$role" 2>/dev/null >/dev/null; then
+              echo "   ⚠️ Role still exists: $role"
+              ROLES_REMAINING=$((ROLES_REMAINING + 1))
+            fi
+          done
+          
+          if [ $ROLES_REMAINING -eq 0 ]; then
+            echo "   ✅ All IAM roles destroyed"
+          else
+            echo "   ⚠️ WARNING: $ROLES_REMAINING IAM role(s) still exist"
+          fi
+          
+          # 3. Check IAM Policies
+          echo ""
+          echo "3. IAM Policies:"
+          IAM_POLICIES=(
+            "${CLUSTER_NAME}-secrets-manager-policy"
+            "${CLUSTER_NAME}-aws-load-balancer-controller"
+          )
+          
+          POLICIES_REMAINING=0
+          for policy_name in "${IAM_POLICIES[@]}"; do
+            POLICY_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/${policy_name}"
+            if aws iam get-policy --policy-arn "$POLICY_ARN" 2>/dev/null >/dev/null; then
+              echo "   ⚠️ Policy still exists: $policy_name"
+              POLICIES_REMAINING=$((POLICIES_REMAINING + 1))
+            fi
+          done
+          
+          if [ $POLICIES_REMAINING -eq 0 ]; then
+            echo "   ✅ All IAM policies destroyed"
+          else
+            echo "   ⚠️ WARNING: $POLICIES_REMAINING IAM policy(ies) still exist"
+          fi
+          
+          # 4. Check OIDC Provider
+          echo ""
+          echo "4. OIDC Provider:"
+          OIDC_COUNT=$(aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?contains(Arn, 'oidc.eks')].Arn" --output text | wc -w)
+          if [ "$OIDC_COUNT" -gt 0 ]; then
+            echo "   ⚠️ WARNING: $OIDC_COUNT OIDC provider(s) still exist"
+          else
+            echo "   ✅ OIDC provider destroyed"
+          fi
+          
+          # 5. Check Elastic IPs
+          echo ""
+          echo "5. Elastic IPs:"
+          REMAINING_EIPS=$(aws ec2 describe-addresses --region ${{ inputs.region }} \
+            --filters "Name=tag:Name,Values=*nat-eip*" \
+            --query 'Addresses[].AllocationId' \
+            --output text)
+          
+          if [ -n "$REMAINING_EIPS" ]; then
+            echo "   ⚠️ WARNING: Found remaining Elastic IPs: $REMAINING_EIPS"
+          else
+            echo "   ✅ No Elastic IPs found"
+          fi
+          
+          # 6. Check NAT Gateways
+          echo ""
+          echo "6. NAT Gateways:"
+          REMAINING_NATS=$(aws ec2 describe-nat-gateways --region ${{ inputs.region }} \
+            --filter "Name=state,Values=available,pending,deleting" \
+            --query 'NatGateways[?Tags[?Key==`Name` && contains(Value, `'"$CLUSTER_NAME"'`) || contains(Value, `vpc-eks-cluster`)]].NatGatewayId' \
+            --output text)
+          
+          if [ -n "$REMAINING_NATS" ]; then
+            echo "   ⚠️ WARNING: Found remaining NAT Gateways: $REMAINING_NATS"
+          else
+            echo "   ✅ No NAT Gateways found"
+          fi
+          
+          # 7. Check VPC
+          echo ""
+          echo "7. VPC:"
+          REMAINING_VPC=$(aws ec2 describe-vpcs --region ${{ inputs.region }} \
+            --filters "Name=tag:Name,Values=vpc-eks-cluster" \
+            --query 'Vpcs[].VpcId' \
+            --output text)
+          
+          if [ -n "$REMAINING_VPC" ]; then
+            echo "   ⚠️ WARNING: VPC still exists: $REMAINING_VPC"
+          else
+            echo "   ✅ VPC destroyed"
+          fi
+          
+          # 8. Check tagged resources
+          echo ""
+          echo "8. Tagged Resources:"
+          TAGGED_RESOURCES=$(aws resourcegroupstaggingapi get-resources \
             --region ${{ inputs.region }} \
-            --tag-filters Key=kubernetes.io/cluster/${{ inputs.cluster_name }},Values=shared,owned \
+            --tag-filters Key=kubernetes.io/cluster/$CLUSTER_NAME,Values=shared,owned \
             --query 'ResourceTagMappingList[].ResourceARN' \
-            --output text || echo "✅ No tagged resources found"
+            --output text)
+          
+          if [ -n "$TAGGED_RESOURCES" ]; then
+            echo "   ⚠️ WARNING: Found tagged resources:"
+            echo "$TAGGED_RESOURCES" | tr '\t' '\n' | sed 's/^/      /'
+          else
+            echo "   ✅ No tagged resources found"
+          fi
+          
+          echo ""
+          echo "=========================================="
+          echo "Verification completed"
+          echo "=========================================="
+
+      - name: Force Cleanup Orphaned Resources
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          echo "=========================================="
+          echo "Checking for orphaned resources..."
+          echo "=========================================="
+          
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          
+          # 1. Cleanup IAM Roles
+          echo ""
+          echo "1. Checking IAM Roles..."
+          IAM_ROLES=(
+            "${CLUSTER_NAME}-cluster-role"
+            "${CLUSTER_NAME}-node-group-role"
+            "${CLUSTER_NAME}-aws-load-balancer-controller"
+            "${CLUSTER_NAME}-ebs-csi-driver"
+          )
+          
+          for role in "${IAM_ROLES[@]}"; do
+            if aws iam get-role --role-name "$role" 2>/dev/null; then
+              echo "Found orphaned role: $role"
+              
+              # Detach managed policies
+              echo "  Detaching managed policies..."
+              ATTACHED_POLICIES=$(aws iam list-attached-role-policies --role-name "$role" --query 'AttachedPolicies[].PolicyArn' --output text)
+              for policy in $ATTACHED_POLICIES; do
+                echo "    Detaching: $policy"
+                aws iam detach-role-policy --role-name "$role" --policy-arn "$policy" || true
+              done
+              
+              # Delete inline policies
+              echo "  Deleting inline policies..."
+              INLINE_POLICIES=$(aws iam list-role-policies --role-name "$role" --query 'PolicyNames[]' --output text)
+              for policy in $INLINE_POLICIES; do
+                echo "    Deleting: $policy"
+                aws iam delete-role-policy --role-name "$role" --policy-name "$policy" || true
+              done
+              
+              # Delete the role
+              echo "  Deleting role: $role"
+              aws iam delete-role --role-name "$role" && echo "  ✅ Deleted" || echo "  ⚠️ Failed to delete"
+            fi
+          done
+          
+          # 2. Cleanup IAM Policies
+          echo ""
+          echo "2. Checking IAM Policies..."
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          IAM_POLICIES=(
+            "${CLUSTER_NAME}-secrets-manager-policy"
+            "${CLUSTER_NAME}-aws-load-balancer-controller"
+          )
+          
+          for policy_name in "${IAM_POLICIES[@]}"; do
+            POLICY_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/${policy_name}"
+            if aws iam get-policy --policy-arn "$POLICY_ARN" 2>/dev/null; then
+              echo "Found orphaned policy: $policy_name"
+              
+              # Delete all non-default versions
+              echo "  Deleting policy versions..."
+              VERSIONS=$(aws iam list-policy-versions --policy-arn "$POLICY_ARN" --query 'Versions[?IsDefaultVersion==`false`].VersionId' --output text)
+              for version in $VERSIONS; do
+                echo "    Deleting version: $version"
+                aws iam delete-policy-version --policy-arn "$POLICY_ARN" --version-id "$version" || true
+              done
+              
+              # Delete the policy
+              echo "  Deleting policy: $policy_name"
+              aws iam delete-policy --policy-arn "$POLICY_ARN" && echo "  ✅ Deleted" || echo "  ⚠️ Failed to delete"
+            fi
+          done
+          
+          # 3. Cleanup OIDC Provider
+          echo ""
+          echo "3. Checking OIDC Provider..."
+          OIDC_PROVIDERS=$(aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?contains(Arn, 'oidc.eks')].Arn" --output text)
+          for oidc in $OIDC_PROVIDERS; do
+            echo "Checking OIDC provider: $oidc"
+            # Get tags to verify it belongs to our cluster
+            TAGS=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$oidc" --query 'Tags[?Key==`Name`].Value' --output text 2>/dev/null || echo "")
+            if [[ "$TAGS" == *"${CLUSTER_NAME}"* ]]; then
+              echo "  Deleting OIDC provider for cluster: $CLUSTER_NAME"
+              aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$oidc" && echo "  ✅ Deleted" || echo "  ⚠️ Failed to delete"
+            fi
+          done
+          
+          # 4. Cleanup Elastic IPs
+          echo ""
+          echo "4. Checking Elastic IPs..."
+          ORPHANED_EIPS=$(aws ec2 describe-addresses --region ${{ inputs.region }} \
+            --filters "Name=tag:Name,Values=*nat-eip*" \
+            --query 'Addresses[].AllocationId' \
+            --output text)
+          
+          if [ -n "$ORPHANED_EIPS" ]; then
+            echo "Found orphaned Elastic IPs, attempting to release..."
+            for eip in $ORPHANED_EIPS; do
+              echo "  Releasing EIP: $eip"
+              aws ec2 release-address --allocation-id $eip --region ${{ inputs.region }} && echo "  ✅ Released" || echo "  ⚠️ Failed (may be in use)"
+            done
+          else
+            echo "  ✅ No orphaned Elastic IPs found"
+          fi
+          
+          # 5. Check NAT Gateways
+          echo ""
+          echo "5. Checking NAT Gateway deletion status..."
+          DELETING_NATS=$(aws ec2 describe-nat-gateways --region ${{ inputs.region }} \
+            --filter "Name=state,Values=deleting" \
+            --query 'NatGateways[].NatGatewayId' \
+            --output text)
+          
+          if [ -n "$DELETING_NATS" ]; then
+            echo "  NAT Gateways are being deleted: $DELETING_NATS"
+            echo "  This is normal and will complete shortly"
+          else
+            echo "  ✅ No NAT Gateways in deletion"
+          fi
+          
+          echo ""
+          echo "=========================================="
+          echo "Orphaned resource cleanup completed"
+          echo "=========================================="
 
       - name: Destroy Summary
         if: inputs.action == 'destroy'
