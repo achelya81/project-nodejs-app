@@ -137,29 +137,95 @@ jobs:
             --bucket ${{ inputs.bucket_name }} \
             --versioning-configuration Status=Suspended
 
+      - name: List Bucket Contents
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "Checking bucket contents..."
+          echo ""
+          echo "Current objects:"
+          aws s3 ls s3://${{ inputs.bucket_name }} --recursive || echo "No current objects"
+          echo ""
+          echo "Object versions:"
+          aws s3api list-object-versions --bucket ${{ inputs.bucket_name }} --output json || echo "No versions"
+
       - name: Delete All Object Versions
         if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
+          echo "=========================================="
           echo "Deleting all object versions and delete markers..."
-          aws s3api list-object-versions \
-            --bucket ${{ inputs.bucket_name }} \
-            --output json \
-            --query '{Objects: Versions[].{Key:Key,VersionId:VersionId}}' | \
-          jq -r '.Objects[]? | "--key \"\(.Key)\" --version-id \"\(.VersionId)\""' | \
-          xargs -I {} -n 4 aws s3api delete-object --bucket ${{ inputs.bucket_name }} {} || true
+          echo "=========================================="
           
+          BUCKET="${{ inputs.bucket_name }}"
+          
+          # Delete all versions
+          echo ""
+          echo "Step 1: Deleting object versions..."
           aws s3api list-object-versions \
-            --bucket ${{ inputs.bucket_name }} \
+            --bucket "$BUCKET" \
             --output json \
-            --query '{Objects: DeleteMarkers[].{Key:Key,VersionId:VersionId}}' | \
-          jq -r '.Objects[]? | "--key \"\(.Key)\" --version-id \"\(.VersionId)\""' | \
-          xargs -I {} -n 4 aws s3api delete-object --bucket ${{ inputs.bucket_name }} {} || true
+            --query 'Versions[].{Key:Key,VersionId:VersionId}' > /tmp/versions.json
+          
+          VERSION_COUNT=$(cat /tmp/versions.json | jq '. | length')
+          echo "Found $VERSION_COUNT object version(s)"
+          
+          if [ "$VERSION_COUNT" -gt 0 ]; then
+            cat /tmp/versions.json | jq -c '.[]' | while read -r obj; do
+              KEY=$(echo "$obj" | jq -r '.Key')
+              VERSION_ID=$(echo "$obj" | jq -r '.VersionId')
+              echo "  Deleting: $KEY (version: $VERSION_ID)"
+              aws s3api delete-object --bucket "$BUCKET" --key "$KEY" --version-id "$VERSION_ID" || true
+            done
+          fi
+          
+          # Delete all delete markers
+          echo ""
+          echo "Step 2: Deleting delete markers..."
+          aws s3api list-object-versions \
+            --bucket "$BUCKET" \
+            --output json \
+            --query 'DeleteMarkers[].{Key:Key,VersionId:VersionId}' > /tmp/markers.json
+          
+          MARKER_COUNT=$(cat /tmp/markers.json | jq '. | length')
+          echo "Found $MARKER_COUNT delete marker(s)"
+          
+          if [ "$MARKER_COUNT" -gt 0 ]; then
+            cat /tmp/markers.json | jq -c '.[]' | while read -r obj; do
+              KEY=$(echo "$obj" | jq -r '.Key')
+              VERSION_ID=$(echo "$obj" | jq -r '.VersionId')
+              echo "  Deleting marker: $KEY (version: $VERSION_ID)"
+              aws s3api delete-object --bucket "$BUCKET" --key "$KEY" --version-id "$VERSION_ID" || true
+            done
+          fi
+          
+          echo ""
+          echo "✅ All versions and markers deleted"
 
-      - name: Empty Bucket
+      - name: Empty Bucket (Current Objects)
         if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
-          echo "Emptying bucket..."
+          echo "Removing any remaining current objects..."
           aws s3 rm s3://${{ inputs.bucket_name }} --recursive || true
+          echo "✅ Bucket emptied"
+
+      - name: Verify Bucket is Empty
+        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        run: |
+          echo "Verifying bucket is empty..."
+          
+          OBJECT_COUNT=$(aws s3 ls s3://${{ inputs.bucket_name }} --recursive | wc -l)
+          VERSION_COUNT=$(aws s3api list-object-versions --bucket ${{ inputs.bucket_name }} --query 'length(Versions)' --output text 2>/dev/null || echo "0")
+          MARKER_COUNT=$(aws s3api list-object-versions --bucket ${{ inputs.bucket_name }} --query 'length(DeleteMarkers)' --output text 2>/dev/null || echo "0")
+          
+          echo "Current objects: $OBJECT_COUNT"
+          echo "Versions: $VERSION_COUNT"
+          echo "Delete markers: $MARKER_COUNT"
+          
+          if [ "$OBJECT_COUNT" -eq 0 ] && [ "$VERSION_COUNT" = "0" ] && [ "$MARKER_COUNT" = "0" ]; then
+            echo "✅ Bucket is empty and ready for deletion"
+          else
+            echo "⚠️ WARNING: Bucket still contains objects"
+            exit 1
+          fi
 
       - name: Delete Public Access Block
         if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
