@@ -1,3 +1,9 @@
+### Connect to EKS
+aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
+kubectl get nodes
+
+
+
 ##  Documentation
 - give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
