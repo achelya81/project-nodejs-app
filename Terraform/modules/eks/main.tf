@@ -34,8 +34,8 @@ resource "aws_eks_node_group" "alexander" {
 
   scaling_config {
     desired_size = var.node_desired_size
-    min_size     = local.node_min_size
-    max_size     = local.node_max_size
+    min_size     = var.node_min_size != null ? var.node_min_size : max(1, var.node_desired_size - 1)
+    max_size     = var.node_max_size != null ? var.node_max_size : var.node_desired_size + 2
   }
 
   instance_types = var.node_instance_types
