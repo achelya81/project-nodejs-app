@@ -8,9 +8,9 @@ on:
         required: true
         type: choice
         options:
-          - apply
+          - create
           - destroy
-        default: apply
+        default: create
       bucket_name:
         description: "S3 bucket name"
         required: true
@@ -140,7 +140,7 @@ jobs:
           echo "Backend initialized successfully!"
 
       - name: Terraform Plan
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform plan \
@@ -153,7 +153,7 @@ jobs:
             -var="vm_public_ip=${{ inputs.vm_public_ip }}"
 
       - name: Terraform Apply
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform apply -auto-approve \
@@ -167,7 +167,7 @@ jobs:
           echo "Infrastructure deployed successfully!"
 
       - name: Verify State File in S3
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         run: |
           echo "Verifying state file was saved to S3..."
           if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
@@ -280,7 +280,7 @@ jobs:
           fi
 
       - name: Configure kubectl
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         continue-on-error: true
         run: |
           aws eks update-kubeconfig \
@@ -289,7 +289,7 @@ jobs:
           echo "⚠️ Note: kubectl commands may fail if GitHub Actions runner IP is not in the allowed list"
 
       - name: Verify Cluster
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         continue-on-error: true
         run: |
           echo "Attempting to verify cluster (may timeout if IP restrictions are enabled)..."
@@ -297,7 +297,7 @@ jobs:
           kubectl get pods --all-namespaces --request-timeout=10s || echo "⚠️ Cannot connect - cluster is IP restricted (this is expected and secure)"
 
       - name: Output Complete Infrastructure
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           echo "### Complete EKS Cluster Deployed! 🚀" >> $GITHUB_STEP_SUMMARY

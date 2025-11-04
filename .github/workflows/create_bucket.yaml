@@ -8,9 +8,9 @@ on:
         required: true
         type: choice
         options:
-          - apply
+          - create
           - destroy
-        default: apply    
+        default: create    
       bucket_name:
         description: "S3 bucket name"
         required: true
@@ -70,7 +70,7 @@ jobs:
 
       - name: Check if S3 Bucket Exists
         id: check_bucket
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         run: |
           if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
@@ -81,18 +81,18 @@ jobs:
           fi
 
       - name: Setup Terraform
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.0"
 
       - name: Terraform Init
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: terraform init
 
       - name: Terraform Plan
-        if: inputs.action == 'apply'
+        if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform plan \
@@ -100,7 +100,7 @@ jobs:
             -var="region=${{ inputs.region }}"
 
       - name: Terraform Apply
-        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
+        if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform apply -auto-approve \
@@ -108,7 +108,7 @@ jobs:
             -var="region=${{ inputs.region }}"
 
       - name: Bucket Already Exists
-        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'true'
+        if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'true'
         run: |
           echo "### ⚠️ Bucket Already Exists" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -268,7 +268,7 @@ jobs:
           echo "All resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
 
       - name: Output Bucket Info
-        if: inputs.action == 'apply' && steps.check_bucket.outputs.exists == 'false'
+        if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           echo "### S3 Bucket Created! 🚀" >> $GITHUB_STEP_SUMMARY
