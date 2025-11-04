@@ -8,6 +8,7 @@ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
 
 ##  Documentation
 - give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
+- Install DOcker runtime (possible temporary step, only needed for image createion)
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
 
 
