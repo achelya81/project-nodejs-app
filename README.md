@@ -1,5 +1,6 @@
 ## Notes
-When you deploy cluster - you pay for 1 hour usage, regardless on how many minutes cluster was running.
+- When you deploy cluster - you pay for 1 hour usage, regardless on how many minutes cluster was running.
+- Delete 'echos' from workflows
 
 ### Connect to EKS
 aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
