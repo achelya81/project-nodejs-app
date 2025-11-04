@@ -139,6 +139,12 @@ variable "vm_public_ip" {
   default     = "0.0.0.0/0"
 }
 
+variable "github_actions_cidrs" {
+  description = "List of GitHub Actions IP ranges for CI/CD access"
+  type        = list(string)
+  default     = []
+}
+
 variable "cluster_creator_user" {
   description = "IAM user name that should have admin access to the cluster (leave empty to skip)"
   type        = string

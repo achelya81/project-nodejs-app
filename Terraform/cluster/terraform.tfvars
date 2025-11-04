@@ -17,10 +17,15 @@ node_disk_size       = 20
 environment = "dev"
 
 # Cluster Access - Set your IAM username here for admin access
-# Example: cluster_creator_user = "your-iam-username"
 cluster_creator_user = "eks-terraform-user"
 
-# Public Access IP Restrictions
-# GitHub Actions IPs are automatically added from locals.tf
-# You can override by setting vm_public_ip in the workflow input
-# Or set it here: vm_public_ip = "1.2.3.4/32"
+
+# GitHub Actions IP ranges for CI/CD access to the cluster
+github_actions_cidrs = [
+  "140.82.112.0/20",   # GitHub Actions
+  "143.55.64.0/20",    # GitHub Actions
+  "185.199.108.0/22",  # GitHub Actions
+  "192.30.252.0/22",   # GitHub API
+  "4.175.114.51/32"    # GitHub Actions runner
+]
+
