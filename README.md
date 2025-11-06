@@ -1,6 +1,12 @@
 ## Notes
 - When you deploy cluster - you pay for 1 hour usage, regardless on how many minutes cluster was running.
 - Delete 'echos' from workflows
+- If run SQL server on VM you nedd to: 
+install mysqlserver - sudo apt install mysql-server -y
+sudo vi /etc/mysql/mysql.conf.d/mysqld.conf 
+change bind-adress: 0.0.0.0
+restart mysql server 
+
 
 ### Connect to EKS
 aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
