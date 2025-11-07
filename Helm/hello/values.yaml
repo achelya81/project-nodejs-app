@@ -2,3 +2,4 @@ name: nginx
 replicas: 2
 image: nginx
 tag: "1.14.2"
+port: 80
