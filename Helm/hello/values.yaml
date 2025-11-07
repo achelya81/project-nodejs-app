@@ -9,6 +9,7 @@ deployment:
 service:
   name: nginx-service
   port: 80
+  type: LoadBalancer
 
 
 #ingress:

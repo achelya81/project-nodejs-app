@@ -3,7 +3,8 @@ kind: Deployment
 metadata:
   name: {{ .Values.deployment.name }}
   labels:
-    app: nginx
+    app: {{ .Chart.Name}}
+    kaizen: {{ Release.Name}}
 spec:
   replicas: {{ .Values.deployment.replicas }}
   selector:
@@ -15,7 +16,7 @@ spec:
         app: nginx
     spec:
       containers:
-      - name: nginx
+      - name: {{ .Chart.Name}}
         image: {{ .Values.deployment.image.repository }}:{{ .Values.deployment.image.tag }}
         ports:
         - containerPort: {{ .Values.deployment.port }}
