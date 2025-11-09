@@ -1,0 +1,105 @@
+# Terraform
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars.backup
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Terraform variable files with sensitive data
+# Uncomment if you want to exclude all tfvars
+# *.tfvars
+# *.tfvars.json
+
+# Crash log files
+crash.log
+crash.*.log
+
+# Exclude all .tfvars files except example files
+# *.auto.tfvars
+# *.auto.tfvars.json
+
+# Ignore CLI configuration files
+.terraformrc
+terraform.rc
+
+# Kubernetes
+*.kubeconfig
+kubeconfig
+.kube/
+**/kubeconfig*
+
+# Secrets and credentials
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets.yaml
+*-secret.yaml
+!*-secret-example.yaml
+.env
+.env.local
+.env.*.local
+
+# AWS
+.aws/
+credentials
+config
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+*.out
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+
+# Node.js (for your NodeJS app)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Backup files
+*.backup
+*.old
+*~
+
+# Sensitive documentation (if you create any)
+PRIVATE_NOTES.md
+CREDENTIALS.md
