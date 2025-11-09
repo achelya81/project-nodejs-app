@@ -47,7 +47,6 @@ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
   │  │ Private Subnet│       │ Private Subnet│ │
   │  │ 10.0.101.0/24 │       │ 10.0.102.0/24 │ │
   │  │ Worker Node 1 │       │ Worker Node 2 │ │
-  │  │ Worker Node 2 │       │ Worker Node 3 │ │
   │  └───────────────┘       └───────────────┘ │
   │         │                       │          │
   │         └───> EKS Cluster / Pods <───────┘
@@ -58,7 +57,7 @@ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                         Internet                                  │
+│                         Internet                                 │
 └────────────────────────────┬─────────────────────────────────────┘
                              │
                              │ HTTP (Port 80)
