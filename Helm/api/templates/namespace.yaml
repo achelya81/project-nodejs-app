@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nodejs-nyan-app
+  labels:
+    name: nodejs-nyan-app
+    environment: dev

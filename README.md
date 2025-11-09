@@ -22,6 +22,12 @@ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
 - Install kubectl on Ubuntu VM Bastion
 - connect to EKS cluster from VM: aws eks --region <region> update-kubeconfig --name <cluster-name>  (check all availabele clusters: kubectl config get-contexts
 )
+- Install Helm on Bastion VM
+    wget https://get.helm.sh/helm-v4.0.0-rc.1-linux-amd64.tar.gz # Replace with the desired version
+    tar -zxvf helm-v4.0.0-rc.1-linux-amd64.tar.gz
+    sudo mv linux-amd64/helm /usr/local/bin/helm
+    helm version *(check Helm version)
+
 
 ### Configuration of project:
  - Remote .state file on s3 bucket - all deployed with terraform with modules
