@@ -16,7 +16,7 @@ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
 - give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
 - Install DOcker runtime (possible temporary step, only needed for image createion)
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
-
+- create Role(that give access to EKS cluster) and added that Role to my Bastion VM
 
 ### Configuration of project:
  - Remote .state file on s3 bucket - all deployed with terraform with modules
