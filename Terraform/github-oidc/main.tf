@@ -16,8 +16,29 @@ provider "aws" {
 # Data source to get current AWS account ID
 data "aws_caller_identity" "current" {}
 
-# GitHub OIDC Provider
+# Check if GitHub OIDC Provider already exists
+data "external" "check_oidc_provider" {
+  program = ["bash", "-c", <<-EOT
+    OIDC_ARN=$(aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?contains(Arn, 'token.actions.githubusercontent.com')].Arn" --output text 2>/dev/null || echo "")
+    if [ -n "$OIDC_ARN" ]; then
+      echo "{\"arn\":\"$OIDC_ARN\",\"exists\":\"true\"}"
+    else
+      echo "{\"arn\":\"\",\"exists\":\"false\"}"
+    fi
+  EOT
+  ]
+}
+
+# Local values for OIDC provider
+locals {
+  oidc_provider_exists = data.external.check_oidc_provider.result.exists == "true"
+  oidc_provider_arn    = local.oidc_provider_exists ? data.external.check_oidc_provider.result.arn : aws_iam_openid_connect_provider.github_actions[0].arn
+}
+
+# GitHub OIDC Provider (only create if it doesn't exist)
 resource "aws_iam_openid_connect_provider" "github_actions" {
+  count = local.oidc_provider_exists ? 0 : 1
+
   url = "https://token.actions.githubusercontent.com"
 
   client_id_list = [
@@ -47,7 +68,7 @@ resource "aws_iam_role" "ecr_github_actions" {
       {
         Effect = "Allow"
         Principal = {
-          Federated = aws_iam_openid_connect_provider.github_actions.arn
+          Federated = local.oidc_provider_arn
         }
         Action = "sts:AssumeRoleWithWebIdentity"
         Condition = {

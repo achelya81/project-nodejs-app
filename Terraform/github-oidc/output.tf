@@ -1,6 +1,11 @@
 output "oidc_provider_arn" {
   description = "ARN of the GitHub OIDC provider"
-  value       = aws_iam_openid_connect_provider.github_actions.arn
+  value       = local.oidc_provider_arn
+}
+
+output "oidc_provider_status" {
+  description = "Whether OIDC provider was created or already existed"
+  value       = local.oidc_provider_exists ? "already-existed" : "newly-created"
 }
 
 output "ecr_role_arn" {

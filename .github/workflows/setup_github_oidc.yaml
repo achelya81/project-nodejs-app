@@ -83,6 +83,16 @@ jobs:
         if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
+          echo "=========================================="
+          echo "Terraform Plan"
+          echo "=========================================="
+          echo ""
+          echo "Terraform will automatically:"
+          echo "  - Check if OIDC provider exists"
+          echo "  - Create it only if it doesn't exist"
+          echo "  - Create IAM role and policy"
+          echo ""
+          
           terraform plan \
             -var="aws_region=${{ inputs.region }}" \
             -var="github_org=${{ inputs.github_org }}" \
@@ -92,10 +102,19 @@ jobs:
         if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
+          echo "=========================================="
+          echo "Terraform Apply"
+          echo "=========================================="
+          echo ""
+          
           terraform apply -auto-approve \
             -var="aws_region=${{ inputs.region }}" \
             -var="github_org=${{ inputs.github_org }}" \
             -var="github_repo=${{ inputs.github_repo }}"
+          
+          echo ""
+          echo "✅ Setup complete!"
+          echo ""
 
       - name: Get Outputs
         if: inputs.action == 'create'
@@ -128,6 +147,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### OIDC Provider Details" >> $GITHUB_STEP_SUMMARY
           echo "**OIDC Provider ARN:** \`${{ steps.terraform-outputs.outputs.oidc_provider_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Provider Status:** \`${{ steps.terraform-outputs.outputs.oidc_provider_status }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Provider URL:** \`https://token.actions.githubusercontent.com\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### IAM Role Details" >> $GITHUB_STEP_SUMMARY
