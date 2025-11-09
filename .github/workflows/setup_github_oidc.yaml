@@ -1,0 +1,172 @@
+name: Setup GitHub OIDC Provider for AWS
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - create
+          - destroy
+        default: create
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      github_org:
+        description: "GitHub organization or username"
+        required: true
+        type: string
+        default: "K8-Team"
+      github_repo:
+        description: "GitHub repository name"
+        required: true
+        type: string
+        default: "api"
+
+env:
+  WORKING_DIR: './Terraform/github-oidc'
+
+jobs:
+  setup-oidc:
+    name: Setup GitHub OIDC Provider
+    runs-on: ubuntu-latest
+    environment: dev
+    
+    steps:
+      - name: Check User Authorization
+        run: |
+          ALLOWED_USER="LikeNo1Else"
+          CURRENT_USER="${{ github.actor }}"
+          
+          if [ "$CURRENT_USER" != "$ALLOWED_USER" ]; then
+            echo "### ❌ Unauthorized Access" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**User:** \`$CURRENT_USER\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Status:** Access Denied" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "This workflow can only be executed by user: **$ALLOWED_USER**" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+          
+          echo "✅ User '$CURRENT_USER' authorized to run workflow"
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (Using Access Keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.0"
+
+      - name: Terraform Init
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform Plan
+        if: inputs.action == 'create'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform plan \
+            -var="aws_region=${{ inputs.region }}" \
+            -var="github_org=${{ inputs.github_org }}" \
+            -var="github_repo=${{ inputs.github_repo }}"
+
+      - name: Terraform Apply
+        if: inputs.action == 'create'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform apply -auto-approve \
+            -var="aws_region=${{ inputs.region }}" \
+            -var="github_org=${{ inputs.github_org }}" \
+            -var="github_repo=${{ inputs.github_repo }}"
+
+      - name: Get Outputs
+        if: inputs.action == 'create'
+        id: terraform-outputs
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          OIDC_PROVIDER_ARN=$(terraform output -raw oidc_provider_arn)
+          ECR_ROLE_ARN=$(terraform output -raw ecr_role_arn)
+          ECR_ROLE_NAME=$(terraform output -raw ecr_role_name)
+          ECR_POLICY_ARN=$(terraform output -raw ecr_policy_arn)
+          
+          echo "oidc_provider_arn=$OIDC_PROVIDER_ARN" >> $GITHUB_OUTPUT
+          echo "ecr_role_arn=$ECR_ROLE_ARN" >> $GITHUB_OUTPUT
+          echo "ecr_role_name=$ECR_ROLE_NAME" >> $GITHUB_OUTPUT
+          echo "ecr_policy_arn=$ECR_POLICY_ARN" >> $GITHUB_OUTPUT
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform destroy -auto-approve \
+            -var="aws_region=${{ inputs.region }}" \
+            -var="github_org=${{ inputs.github_org }}" \
+            -var="github_repo=${{ inputs.github_repo }}"
+
+      - name: Create Summary
+        if: inputs.action == 'create'
+        run: |
+          echo "### GitHub OIDC Provider Setup Complete! 🔐" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### OIDC Provider Details" >> $GITHUB_STEP_SUMMARY
+          echo "**OIDC Provider ARN:** \`${{ steps.terraform-outputs.outputs.oidc_provider_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Provider URL:** \`https://token.actions.githubusercontent.com\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### IAM Role Details" >> $GITHUB_STEP_SUMMARY
+          echo "**Role Name:** \`${{ steps.terraform-outputs.outputs.ecr_role_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Role ARN:** \`${{ steps.terraform-outputs.outputs.ecr_role_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Policy ARN:** \`${{ steps.terraform-outputs.outputs.ecr_policy_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Authorized Repository" >> $GITHUB_STEP_SUMMARY
+          echo "**GitHub Org/User:** \`${{ inputs.github_org }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Repository:** \`${{ inputs.github_repo }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Full Path:** \`${{ inputs.github_org }}/${{ inputs.github_repo }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Permissions Granted" >> $GITHUB_STEP_SUMMARY
+          echo "The IAM role has permissions to:" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Get ECR authorization tokens" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Push Docker images to ECR" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Pull Docker images from ECR" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Create new ECR repositories" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Describe and list ECR repositories" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Next Steps" >> $GITHUB_STEP_SUMMARY
+          echo "1. Your \`create_image.yaml\` workflow is now ready to use OIDC authentication" >> $GITHUB_STEP_SUMMARY
+          echo "2. The workflow will automatically assume the role: \`${{ steps.terraform-outputs.outputs.ecr_role_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "3. No need to store AWS credentials in GitHub secrets anymore!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Security Benefits" >> $GITHUB_STEP_SUMMARY
+          echo "- 🔒 No long-lived AWS credentials stored in GitHub" >> $GITHUB_STEP_SUMMARY
+          echo "- 🔄 Temporary credentials automatically rotated" >> $GITHUB_STEP_SUMMARY
+          echo "- 🎯 Role can only be assumed from your specific repository" >> $GITHUB_STEP_SUMMARY
+          echo "- 📊 Better audit trail in AWS CloudTrail" >> $GITHUB_STEP_SUMMARY
+
+      - name: Destroy Summary
+        if: inputs.action == 'destroy'
+        run: |
+          echo "### GitHub OIDC Provider Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All OIDC resources have been removed:" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ OIDC Provider deleted" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ IAM Role deleted" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ IAM Policy deleted" >> $GITHUB_STEP_SUMMARY

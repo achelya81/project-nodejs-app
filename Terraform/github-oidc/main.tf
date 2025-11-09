@@ -1,0 +1,129 @@
+terraform {
+  required_version = ">= 1.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.aws_region
+}
+
+# Data source to get current AWS account ID
+data "aws_caller_identity" "current" {}
+
+# GitHub OIDC Provider
+resource "aws_iam_openid_connect_provider" "github_actions" {
+  url = "https://token.actions.githubusercontent.com"
+
+  client_id_list = [
+    "sts.amazonaws.com"
+  ]
+
+  thumbprint_list = [
+    "6938fd4d98bab03faadb97b34396831e3780aea1",
+    "1c58a3a8518e8759bf075b76b750d4f2df264fcd"
+  ]
+
+  tags = {
+    Name        = "GitHub-Actions-OIDC-Provider"
+    ManagedBy   = "Terraform"
+    Environment = var.environment
+  }
+}
+
+# IAM Role for ECR Push with OIDC
+resource "aws_iam_role" "ecr_github_actions" {
+  name        = "ECR-image-api-repo-Role"
+  description = "Role for GitHub Actions to push images to ECR using OIDC"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.github_actions.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo}:*"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = {
+    Name        = "ECR-image-api-repo-Role"
+    ManagedBy   = "Terraform"
+    Environment = var.environment
+  }
+}
+
+# IAM Policy for ECR operations
+resource "aws_iam_policy" "ecr_push_policy" {
+  name        = "ECR-GitHub-Actions-Push-Policy"
+  description = "Policy for GitHub Actions to push images to ECR"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ECRGetAuthorizationToken"
+        Effect = "Allow"
+        Action = [
+          "ecr:GetAuthorizationToken"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "ECRRepositoryOperations"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:GetRepositoryPolicy",
+          "ecr:DescribeRepositories",
+          "ecr:ListImages",
+          "ecr:DescribeImages",
+          "ecr:BatchGetImage",
+          "ecr:InitiateLayerUpload",
+          "ecr:UploadLayerPart",
+          "ecr:CompleteLayerUpload",
+          "ecr:PutImage"
+        ]
+        Resource = "arn:aws:ecr:*:${data.aws_caller_identity.current.account_id}:repository/*"
+      },
+      {
+        Sid    = "ECRCreateRepository"
+        Effect = "Allow"
+        Action = [
+          "ecr:CreateRepository",
+          "ecr:TagResource"
+        ]
+        Resource = "arn:aws:ecr:*:${data.aws_caller_identity.current.account_id}:repository/*"
+      }
+    ]
+  })
+
+  tags = {
+    Name        = "ECR-GitHub-Actions-Push-Policy"
+    ManagedBy   = "Terraform"
+    Environment = var.environment
+  }
+}
+
+# Attach policy to role
+resource "aws_iam_role_policy_attachment" "ecr_push_attachment" {
+  role       = aws_iam_role.ecr_github_actions.name
+  policy_arn = aws_iam_policy.ecr_push_policy.arn
+}
