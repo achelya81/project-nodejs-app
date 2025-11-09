@@ -281,3 +281,4 @@ jobs:
           echo "- ✅ Versioning enabled" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ Server-side encryption (AES256)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ Public access blocked" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ State locking enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY

@@ -134,10 +134,11 @@ jobs:
           echo "Bucket: ${{ inputs.bucket_name }}"
           echo "Region: ${{ inputs.region }}"
           echo "State Key: cluster/terraform.tfstate"
+          echo "State Locking: Enabled (S3 native lockfile)"
           terraform init \
             -backend-config="bucket=${{ inputs.bucket_name }}" \
             -backend-config="region=${{ inputs.region }}"
-          echo "Backend initialized successfully!"
+          echo "Backend initialized successfully with S3 native state locking!"
 
       - name: Terraform Plan
         if: inputs.action == 'create'
@@ -350,6 +351,7 @@ jobs:
           echo "**State Location:** \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "**Encryption:** ✅ Enabled (AES256)" >> $GITHUB_STEP_SUMMARY
           echo "**Versioning:** ✅ Enabled" >> $GITHUB_STEP_SUMMARY
+          echo "**State Locking:** ✅ Enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
