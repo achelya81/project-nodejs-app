@@ -20,7 +20,8 @@ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
 - create Role(that give access to EKS cluster) and added that Role to my Bastion VM
 - Install kubectl on Ubuntu VM Bastion
-- connect to EKS cluster from VM: aws eks --region <region> update-kubeconfig --name <cluster-name>
+- connect to EKS cluster from VM: aws eks --region <region> update-kubeconfig --name <cluster-name>  (check all availabele clusters: kubectl config get-contexts
+)
 
 ### Configuration of project:
  - Remote .state file on s3 bucket - all deployed with terraform with modules
