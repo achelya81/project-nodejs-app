@@ -148,3 +148,9 @@ variable "cluster_creator_user" {
   type        = string
   default     = ""
 }
+
+variable "bastion_vm_role_name" {
+  description = "IAM role name attached to Bastion VM for EKS cluster access (leave empty to skip)"
+  type        = string
+  default     = ""
+}

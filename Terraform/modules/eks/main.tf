@@ -13,7 +13,9 @@ resource "aws_eks_cluster" "alexander" {
 
   access_config {
     authentication_mode                         = "API_AND_CONFIG_MAP"
-    bootstrap_cluster_creator_admin_permissions = false
+    # Set to true to automatically grant admin access to the IAM principal creating the cluster
+    # Set to false if you want to explicitly manage access via cluster_creator_user variable
+    bootstrap_cluster_creator_admin_permissions = true
   }
 
   enabled_cluster_log_types = var.enable_cluster_log_types
@@ -99,4 +101,31 @@ resource "aws_eks_access_policy_association" "cluster_creator_admin" {
   }
 
   depends_on = [aws_eks_access_entry.cluster_creator]
+}
+
+# EKS Access Entry for Bastion VM IAM Role
+resource "aws_eks_access_entry" "bastion_vm_role" {
+  count = var.bastion_vm_role_name != "" ? 1 : 0
+
+  cluster_name      = aws_eks_cluster.alexander.name
+  principal_arn     = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.bastion_vm_role_name}"
+  type              = "STANDARD"
+  kubernetes_groups = []
+
+  depends_on = [aws_eks_cluster.alexander]
+}
+
+# Associate cluster admin policy with Bastion VM role
+resource "aws_eks_access_policy_association" "bastion_vm_role_admin" {
+  count = var.bastion_vm_role_name != "" ? 1 : 0
+
+  cluster_name  = aws_eks_cluster.alexander.name
+  principal_arn = aws_eks_access_entry.bastion_vm_role[0].principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+
+  depends_on = [aws_eks_access_entry.bastion_vm_role]
 }

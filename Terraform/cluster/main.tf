@@ -59,6 +59,7 @@ module "eks" {
   endpoint_public_access     = var.endpoint_public_access
   public_access_cidrs        = var.bastion_vm_ip != "" ? concat([var.bastion_vm_ip], var.github_actions_cidrs) : var.github_actions_cidrs
   cluster_creator_user       = var.cluster_creator_user
+  bastion_vm_role_name       = var.bastion_vm_role_name
 
   tags = local.common_tags
 

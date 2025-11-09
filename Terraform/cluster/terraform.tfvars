@@ -16,8 +16,15 @@ node_disk_size       = 20
 # Environment
 environment = "dev"
 
-# Cluster Access - Set your IAM username here for admin access
-cluster_creator_user = "eks-terraform-user"
+# Cluster Access - IAM principals that should have admin access to the cluster
+# IMPORTANT: Replace with your actual IAM username (if using IAM user)
+# Run: aws sts get-caller-identity --query Arn --output text
+# Use the username from: arn:aws:iam::123456789012:user/YOUR-USERNAME
+cluster_creator_user = ""  # Optional: IAM username for admin access
+
+# Bastion VM IAM Role - Automatically grants access to Bastion VM
+# This is the IAM role attached to your Bastion EC2 instance
+bastion_vm_role_name = "BastionVM-clusterEKS-accessRole"
 
 # Bastion VM IP - EKS cluster will be accessible ONLY from this IP via public endpoint
 # Replace with your actual Bastion VM public IP in CIDR format
