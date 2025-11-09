@@ -33,7 +33,7 @@ on:
         type: string
         default: "my-eks-cluster"
       bastion_vm_ip:
-        description: "Bastion VM IP address (in CIDR format, e.g., 1.2.3.4/32)"
+        description: "VM IP address (1.2.3.0/32)"
         required: true
         type: string
         default: "0.0.0.0/32"
