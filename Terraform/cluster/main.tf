@@ -57,7 +57,7 @@ module "eks" {
   enable_cluster_log_types   = var.enable_cluster_log_types
   endpoint_private_access    = var.endpoint_private_access
   endpoint_public_access     = var.endpoint_public_access
-  public_access_cidrs        = var.vm_public_ip != "0.0.0.0/0" && var.vm_public_ip != "" ? concat([var.vm_public_ip], var.github_actions_cidrs) : var.github_actions_cidrs
+  public_access_cidrs        = var.bastion_vm_ip != "" ? concat([var.bastion_vm_ip], var.github_actions_cidrs) : var.github_actions_cidrs
   cluster_creator_user       = var.cluster_creator_user
 
   tags = local.common_tags

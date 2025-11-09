@@ -19,6 +19,9 @@ environment = "dev"
 # Cluster Access - Set your IAM username here for admin access
 cluster_creator_user = "eks-terraform-user"
 
+# Bastion VM IP - EKS cluster will be accessible ONLY from this IP via public endpoint
+# Replace with your actual Bastion VM public IP in CIDR format
+bastion_vm_ip = "0.0.0.0/32"  # CHANGE THIS to your Bastion VM IP (e.g., "54.123.45.67/32")
 
 # GitHub Actions IP ranges for CI/CD access to the cluster
 github_actions_cidrs = [

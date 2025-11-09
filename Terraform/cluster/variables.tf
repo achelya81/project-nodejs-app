@@ -127,16 +127,14 @@ variable "endpoint_public_access" {
   default     = true
 }
 
-variable "public_access_cidrs" {
-  description = "List of CIDR blocks that can access the public API server endpoint (e.g., your VM IP, GitHub Actions IPs)"
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
-}
-
-variable "vm_public_ip" {
-  description = "Your VM's public IP address in CIDR format (e.g., 1.2.3.4/32)"
+variable "bastion_vm_ip" {
+  description = "Bastion VM's public IP address in CIDR format (e.g., 1.2.3.4/32) - EKS cluster will be accessible only from this IP"
   type        = string
-  default     = "0.0.0.0/0"
+  default     = ""
+  validation {
+    condition     = var.bastion_vm_ip == "" || can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.bastion_vm_ip))
+    error_message = "Bastion VM IP must be in CIDR format (e.g., 1.2.3.4/32)."
+  }
 }
 
 variable "github_actions_cidrs" {

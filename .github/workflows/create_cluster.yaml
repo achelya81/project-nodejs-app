@@ -32,8 +32,8 @@ on:
         required: true
         type: string
         default: "my-eks-cluster"
-      vm_public_ip:
-        description: "Your VM's public IP address"
+      bastion_vm_ip:
+        description: "Bastion VM IP address (in CIDR format, e.g., 1.2.3.4/32)"
         required: true
         type: string
         default: "0.0.0.0/32"
@@ -151,7 +151,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
-            -var="vm_public_ip=${{ inputs.vm_public_ip }}"
+            -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}"
 
       - name: Terraform Apply
         if: inputs.action == 'create'
@@ -164,7 +164,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
-            -var="vm_public_ip=${{ inputs.vm_public_ip }}"
+            -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}"
           echo "Infrastructure deployed successfully!"
 
       - name: Verify State File in S3
@@ -251,7 +251,7 @@ jobs:
             -var="node_desired_size=${{ inputs.node_desired_size }}" \
             -var="node_disk_size=${{ inputs.node_disk_size }}" \
             -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
-            -var="vm_public_ip=${{ inputs.vm_public_ip }}"
+            -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}"
           
           echo ""
           echo "=========================================="
@@ -338,10 +338,10 @@ jobs:
           echo "**🔒 Cluster is IP-restricted for security**" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "Allowed IPs:" >> $GITHUB_STEP_SUMMARY
-          echo "- Your VM: \`${{ inputs.vm_public_ip }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Bastion VM: \`${{ inputs.bastion_vm_ip }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- GitHub Actions IP ranges (for deployments)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "To configure kubectl from your VM, run:" >> $GITHUB_STEP_SUMMARY
+          echo "To configure kubectl from your Bastion VM, run:" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo "aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
