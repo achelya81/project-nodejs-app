@@ -138,7 +138,13 @@ resource "aws_iam_policy" "s3_terraform_policy" {
           "s3:DeleteBucketLifecycle",
           "s3:GetReplicationConfiguration",
           "s3:PutReplicationConfiguration",
-          "s3:DeleteReplicationConfiguration"
+          "s3:DeleteReplicationConfiguration",
+          "s3:GetAccelerateConfiguration",
+          "s3:PutAccelerateConfiguration",
+          "s3:GetBucketRequestPayment",
+          "s3:PutBucketRequestPayment",
+          "s3:GetBucketObjectLockConfiguration",
+          "s3:PutBucketObjectLockConfiguration"
         ]
         Resource = "arn:aws:s3:::*"
       },
