@@ -8,27 +8,32 @@ output "oidc_provider_status" {
   value       = local.oidc_provider_exists ? "already-existed" : "newly-created"
 }
 
-output "ecr_role_arn" {
-  description = "ARN of the ECR GitHub Actions role"
-  value       = aws_iam_role.ecr_github_actions.arn
+output "s3_terraform_role_arn" {
+  description = "ARN of the S3 Terraform role for create_bucket.yaml"
+  value       = aws_iam_role.github_actions_s3_terraform.arn
 }
 
-output "ecr_role_name" {
-  description = "Name of the ECR GitHub Actions role"
-  value       = aws_iam_role.ecr_github_actions.name
+output "s3_terraform_role_name" {
+  description = "Name of the S3 Terraform role"
+  value       = aws_iam_role.github_actions_s3_terraform.name
 }
 
-output "ecr_role_full_arn" {
-  description = "Full ARN of the ECR GitHub Actions role"
-  value       = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.role_name}"
+output "s3_terraform_policy_arn" {
+  description = "ARN of the S3 Terraform policy"
+  value       = aws_iam_policy.s3_terraform_policy.arn
 }
 
-output "ecr_policy_arn" {
-  description = "ARN of the ECR push policy"
-  value       = local.policy_arn
+output "s3_terraform_policy_name" {
+  description = "Name of the S3 Terraform policy"
+  value       = aws_iam_policy.s3_terraform_policy.name
 }
 
-output "ecr_policy_status" {
-  description = "Whether ECR policy was created or already existed"
-  value       = local.policy_exists ? "already-existed" : "newly-created"
+output "authorized_repository_pattern" {
+  description = "GitHub repository pattern authorized to assume this role"
+  value       = "repo:${var.github_org}/${var.github_repo}:*"
+}
+
+output "aws_account_id" {
+  description = "AWS Account ID where resources are created"
+  value       = data.aws_caller_identity.current.account_id
 }

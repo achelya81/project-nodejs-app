@@ -36,37 +36,36 @@ jobs:
     name: Create S3 Bucket
     runs-on: ubuntu-latest
     environment: dev
+    permissions:
+      id-token: write
+      contents: read
     
     steps:
-      - name: Check User Authorization
-        run: |
-          ALLOWED_USER="LikeNo1Else"
-          CURRENT_USER="${{ github.actor }}"
-          
-          if [ "$CURRENT_USER" != "$ALLOWED_USER" ]; then
-            echo "### ❌ Unauthorized Access" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**User:** \`$CURRENT_USER\`" >> $GITHUB_STEP_SUMMARY
-            echo "**Status:** Access Denied" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "This workflow can only be executed by user: **$ALLOWED_USER**" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "ERROR: User '$CURRENT_USER' is not authorized to run this workflow."
-            echo "Only user '$ALLOWED_USER' can execute this workflow."
-            exit 1
-          fi
-          
-          echo "✅ User '$CURRENT_USER' authorized to run workflow"
-
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials
+      - name: Configure AWS Credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformToS3bucket
+          role-session-name: GitHubActions-${{ github.workflow }}-${{ github.run_id }}
           aws-region: ${{ inputs.region }}
+
+      - name: Verify AWS Identity
+        run: |
+          echo "=========================================="
+          echo "AWS Authentication via OIDC"
+          echo "=========================================="
+          echo ""
+          echo "✅ Successfully authenticated using OIDC"
+          echo ""
+          aws sts get-caller-identity
+          echo ""
+          echo "Role: Role-GitHubActionsTerraformToS3bucket"
+          echo "Session: GitHubActions-${{ github.workflow }}-${{ github.run_id }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Actor: ${{ github.actor }}"
+          echo ""
 
       - name: Check if S3 Bucket Exists
         id: check_bucket
@@ -266,6 +265,10 @@ jobs:
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Authentication:**" >> $GITHUB_STEP_SUMMARY
+          echo "- 🔐 OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
+          echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Output Bucket Info
         if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'false'
@@ -282,3 +285,9 @@ jobs:
           echo "- ✅ Server-side encryption (AES256)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ Public access blocked" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ State locking enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Authentication:**" >> $GITHUB_STEP_SUMMARY
+          echo "- 🔐 OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
+          echo "- 🎯 Role: \`Role-GitHubActionsTerraformToS3bucket\`" >> $GITHUB_STEP_SUMMARY
+          echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- 📦 Repository: \`${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
