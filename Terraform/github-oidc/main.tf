@@ -93,151 +93,76 @@ resource "aws_iam_role" "github_actions_eks_terraform" {
     ManagedBy   = "Terraform"
     Environment = var.environment
     Purpose     = "EKS cluster and infrastructure creation via Terraform"
-    Workflows   = "create_cluster.yaml, setup_github_oidc.yaml"
+    Workflows   = "create_cluster.yaml and setup_github_oidc.yaml"
   }
 }
 
-# IAM Policy for EKS Cluster Creation via Terraform
-resource "aws_iam_policy" "eks_terraform_policy" {
-  name        = var.eks_policy_name
-  description = "Comprehensive policy for GitHub Actions to create and manage EKS clusters and all required infrastructure using Terraform"
+# IAM Policy 1: Core Infrastructure (EC2, VPC, EKS)
+resource "aws_iam_policy" "eks_terraform_policy_core" {
+  name        = "${var.eks_policy_name}-Core"
+  description = "Core infrastructure policy for EKS cluster creation (EC2, VPC, EKS)"
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      # VPC and Networking
       {
-        Sid    = "VPCManagement"
+        Sid    = "EC2VPCManagement"
         Effect = "Allow"
         Action = [
-          "ec2:CreateVpc",
-          "ec2:DeleteVpc",
-          "ec2:DescribeVpcs",
-          "ec2:ModifyVpcAttribute",
-          "ec2:CreateSubnet",
-          "ec2:DeleteSubnet",
-          "ec2:DescribeSubnets",
-          "ec2:ModifySubnetAttribute",
-          "ec2:CreateInternetGateway",
-          "ec2:DeleteInternetGateway",
-          "ec2:AttachInternetGateway",
-          "ec2:DetachInternetGateway",
-          "ec2:DescribeInternetGateways",
-          "ec2:CreateNatGateway",
-          "ec2:DeleteNatGateway",
-          "ec2:DescribeNatGateways",
-          "ec2:AllocateAddress",
-          "ec2:ReleaseAddress",
-          "ec2:DescribeAddresses",
-          "ec2:AssociateAddress",
-          "ec2:DisassociateAddress",
-          "ec2:CreateRouteTable",
-          "ec2:DeleteRouteTable",
-          "ec2:DescribeRouteTables",
-          "ec2:CreateRoute",
-          "ec2:DeleteRoute",
-          "ec2:ReplaceRoute",
-          "ec2:AssociateRouteTable",
-          "ec2:DisassociateRouteTable",
-          "ec2:DescribeAvailabilityZones",
-          "ec2:DescribeAccountAttributes"
+          "ec2:*Vpc*",
+          "ec2:*Subnet*",
+          "ec2:*InternetGateway*",
+          "ec2:*NatGateway*",
+          "ec2:*Address*",
+          "ec2:*RouteTable*",
+          "ec2:*Route",
+          "ec2:*SecurityGroup*",
+          "ec2:*Tags",
+          "ec2:*LaunchTemplate*",
+          "ec2:Describe*",
+          "ec2:RunInstances",
+          "ec2:TerminateInstances"
         ]
         Resource = "*"
       },
-      # Security Groups
       {
-        Sid    = "SecurityGroupManagement"
+        Sid    = "EKSManagement"
         Effect = "Allow"
         Action = [
-          "ec2:CreateSecurityGroup",
-          "ec2:DeleteSecurityGroup",
-          "ec2:DescribeSecurityGroups",
-          "ec2:DescribeSecurityGroupRules",
-          "ec2:AuthorizeSecurityGroupIngress",
-          "ec2:RevokeSecurityGroupIngress",
-          "ec2:AuthorizeSecurityGroupEgress",
-          "ec2:RevokeSecurityGroupEgress",
-          "ec2:ModifySecurityGroupRules",
-          "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
-          "ec2:UpdateSecurityGroupRuleDescriptionsEgress"
+          "eks:*"
         ]
         Resource = "*"
       },
-      # EC2 Tags
       {
-        Sid    = "EC2TagManagement"
+        Sid    = "AutoScaling"
         Effect = "Allow"
         Action = [
-          "ec2:CreateTags",
-          "ec2:DeleteTags",
-          "ec2:DescribeTags"
+          "autoscaling:Describe*",
+          "autoscaling:UpdateAutoScalingGroup",
+          "autoscaling:*Tags"
         ]
         Resource = "*"
-      },
-      # EKS Cluster Management
+      }
+    ]
+  })
+
+  tags = {
+    Name        = "${var.eks_policy_name}-Core"
+    ManagedBy   = "Terraform"
+    Environment = var.environment
+  }
+}
+
+# IAM Policy 2: IAM, S3, Logs, and Supporting Services
+resource "aws_iam_policy" "eks_terraform_policy_support" {
+  name        = "${var.eks_policy_name}-Support"
+  description = "Supporting services policy for EKS (IAM, S3, CloudWatch, Tags)"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
       {
-        Sid    = "EKSClusterManagement"
-        Effect = "Allow"
-        Action = [
-          "eks:CreateCluster",
-          "eks:DeleteCluster",
-          "eks:DescribeCluster",
-          "eks:ListClusters",
-          "eks:UpdateClusterConfig",
-          "eks:UpdateClusterVersion",
-          "eks:TagResource",
-          "eks:UntagResource",
-          "eks:ListTagsForResource"
-        ]
-        Resource = "*"
-      },
-      # EKS Node Group Management
-      {
-        Sid    = "EKSNodeGroupManagement"
-        Effect = "Allow"
-        Action = [
-          "eks:CreateNodegroup",
-          "eks:DeleteNodegroup",
-          "eks:DescribeNodegroup",
-          "eks:ListNodegroups",
-          "eks:UpdateNodegroupConfig",
-          "eks:UpdateNodegroupVersion"
-        ]
-        Resource = "*"
-      },
-      # EKS Access Entries (for cluster access management)
-      {
-        Sid    = "EKSAccessManagement"
-        Effect = "Allow"
-        Action = [
-          "eks:CreateAccessEntry",
-          "eks:DeleteAccessEntry",
-          "eks:DescribeAccessEntry",
-          "eks:ListAccessEntries",
-          "eks:UpdateAccessEntry",
-          "eks:AssociateAccessPolicy",
-          "eks:DisassociateAccessPolicy",
-          "eks:ListAssociatedAccessPolicies"
-        ]
-        Resource = "*"
-      },
-      # EKS Add-ons
-      {
-        Sid    = "EKSAddonManagement"
-        Effect = "Allow"
-        Action = [
-          "eks:CreateAddon",
-          "eks:DeleteAddon",
-          "eks:DescribeAddon",
-          "eks:DescribeAddonVersions",
-          "eks:ListAddons",
-          "eks:UpdateAddon"
-        ]
-        Resource = "*"
-      },
-      # IAM Role Management for EKS
-      {
-        Sid    = "IAMRoleManagement"
+        Sid    = "IAMManagement"
         Effect = "Allow"
         Action = [
           "iam:CreateRole",
@@ -247,137 +172,17 @@ resource "aws_iam_policy" "eks_terraform_policy" {
           "iam:UpdateRole",
           "iam:TagRole",
           "iam:UntagRole",
-          "iam:ListRoleTags",
-          "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy",
-          "iam:GetRolePolicy",
-          "iam:ListRolePolicies",
-          "iam:AttachRolePolicy",
-          "iam:DetachRolePolicy",
-          "iam:ListAttachedRolePolicies",
-          "iam:UpdateAssumeRolePolicy"
-        ]
-        Resource = [
-          "arn:aws:iam::*:role/*-cluster-role",
-          "arn:aws:iam::*:role/*-node-group-role",
-          "arn:aws:iam::*:role/*-aws-load-balancer-controller",
-          "arn:aws:iam::*:role/*-ebs-csi-driver",
-          "arn:aws:iam::*:role/*eks*",
-          "arn:aws:iam::*:role/*EKS*"
-        ]
-      },
-      # IAM Policy Management for EKS
-      {
-        Sid    = "IAMPolicyManagement"
-        Effect = "Allow"
-        Action = [
-          "iam:CreatePolicy",
-          "iam:DeletePolicy",
-          "iam:GetPolicy",
-          "iam:GetPolicyVersion",
-          "iam:ListPolicies",
-          "iam:ListPolicyVersions",
-          "iam:CreatePolicyVersion",
-          "iam:DeletePolicyVersion",
-          "iam:SetDefaultPolicyVersion",
-          "iam:TagPolicy",
-          "iam:UntagPolicy"
-        ]
-        Resource = [
-          "arn:aws:iam::*:policy/*-secrets-manager-policy",
-          "arn:aws:iam::*:policy/*-aws-load-balancer-controller",
-          "arn:aws:iam::*:policy/*eks*",
-          "arn:aws:iam::*:policy/*EKS*"
-        ]
-      },
-      # IAM OIDC Provider Management for EKS
-      {
-        Sid    = "IAMOIDCProviderManagement"
-        Effect = "Allow"
-        Action = [
-          "iam:CreateOpenIDConnectProvider",
-          "iam:DeleteOpenIDConnectProvider",
-          "iam:GetOpenIDConnectProvider",
-          "iam:ListOpenIDConnectProviders",
-          "iam:TagOpenIDConnectProvider",
-          "iam:UntagOpenIDConnectProvider",
-          "iam:UpdateOpenIDConnectProviderThumbprint"
+          "iam:*RolePolicy",
+          "iam:*Policy",
+          "iam:PassRole",
+          "iam:*OpenIDConnectProvider*"
         ]
         Resource = "*"
       },
-      # IAM PassRole for EKS
-      {
-        Sid    = "IAMPassRole"
-        Effect = "Allow"
-        Action = [
-          "iam:PassRole"
-        ]
-        Resource = [
-          "arn:aws:iam::*:role/*-cluster-role",
-          "arn:aws:iam::*:role/*-node-group-role",
-          "arn:aws:iam::*:role/*eks*",
-          "arn:aws:iam::*:role/*EKS*"
-        ]
-        Condition = {
-          StringEquals = {
-            "iam:PassedToService" = [
-              "eks.amazonaws.com",
-              "ec2.amazonaws.com"
-            ]
-          }
-        }
-      },
-      # CloudWatch Logs for EKS
-      {
-        Sid    = "CloudWatchLogsManagement"
-        Effect = "Allow"
-        Action = [
-          "logs:CreateLogGroup",
-          "logs:DeleteLogGroup",
-          "logs:DescribeLogGroups",
-          "logs:ListTagsLogGroup",
-          "logs:TagLogGroup",
-          "logs:UntagLogGroup",
-          "logs:PutRetentionPolicy",
-          "logs:DeleteRetentionPolicy"
-        ]
-        Resource = "arn:aws:logs:*:*:log-group:/aws/eks/*"
-      },
-      # S3 for Terraform State and Bucket Management
       {
         Sid    = "S3Management"
         Effect = "Allow"
         Action = [
-          "s3:CreateBucket",
-          "s3:DeleteBucket",
-          "s3:ListBucket",
-          "s3:GetBucketLocation",
-          "s3:GetBucketVersioning",
-          "s3:PutBucketVersioning",
-          "s3:GetBucketAcl",
-          "s3:PutBucketAcl",
-          "s3:GetBucketPolicy",
-          "s3:PutBucketPolicy",
-          "s3:DeleteBucketPolicy",
-          "s3:GetBucketPublicAccessBlock",
-          "s3:PutBucketPublicAccessBlock",
-          "s3:DeleteBucketPublicAccessBlock",
-          "s3:GetEncryptionConfiguration",
-          "s3:PutEncryptionConfiguration",
-          "s3:DeleteBucketEncryption",
-          "s3:GetBucketTagging",
-          "s3:PutBucketTagging",
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject",
-          "s3:ListObjectVersions",
-          "s3:GetObjectVersion",
-          "s3:DeleteObjectVersion",
-          "s3:GetObjectAcl",
-          "s3:PutObjectAcl",
-          "s3:ListBucketVersions",
-          "s3:ListAllMyBuckets",
-          "s3:HeadBucket",
           "s3:*"
         ]
         Resource = [
@@ -385,78 +190,22 @@ resource "aws_iam_policy" "eks_terraform_policy" {
           "arn:aws:s3:::*/*"
         ]
       },
-      # STS for identity verification
       {
-        Sid    = "STSGetCallerIdentity"
+        Sid    = "CloudWatchLogs"
         Effect = "Allow"
         Action = [
-          "sts:GetCallerIdentity"
+          "logs:*LogGroup",
+          "logs:*Tags*",
+          "logs:*RetentionPolicy"
         ]
-        Resource = "*"
+        Resource = "arn:aws:logs:*:*:log-group:/aws/eks/*"
       },
-      # Resource Groups Tagging API
       {
-        Sid    = "ResourceGroupsTagging"
+        Sid    = "SupportingServices"
         Effect = "Allow"
         Action = [
-          "tag:GetResources",
-          "tag:TagResources",
-          "tag:UntagResources",
-          "tag:GetTagKeys",
-          "tag:GetTagValues"
-        ]
-        Resource = "*"
-      },
-      # Auto Scaling for Node Groups
-      {
-        Sid    = "AutoScalingManagement"
-        Effect = "Allow"
-        Action = [
-          "autoscaling:DescribeAutoScalingGroups",
-          "autoscaling:DescribeLaunchConfigurations",
-          "autoscaling:DescribeScalingActivities",
-          "autoscaling:UpdateAutoScalingGroup",
-          "autoscaling:CreateOrUpdateTags",
-          "autoscaling:DeleteTags"
-        ]
-        Resource = "*"
-      },
-      # EC2 Launch Templates
-      {
-        Sid    = "LaunchTemplateManagement"
-        Effect = "Allow"
-        Action = [
-          "ec2:CreateLaunchTemplate",
-          "ec2:CreateLaunchTemplateVersion",
-          "ec2:DeleteLaunchTemplate",
-          "ec2:DeleteLaunchTemplateVersions",
-          "ec2:DescribeLaunchTemplates",
-          "ec2:DescribeLaunchTemplateVersions",
-          "ec2:GetLaunchTemplateData",
-          "ec2:ModifyLaunchTemplate"
-        ]
-        Resource = "*"
-      },
-      # EC2 Instances (for node group management)
-      {
-        Sid    = "EC2InstanceManagement"
-        Effect = "Allow"
-        Action = [
-          "ec2:DescribeInstances",
-          "ec2:DescribeInstanceTypes",
-          "ec2:DescribeInstanceAttribute",
-          "ec2:DescribeVolumes",
-          "ec2:DescribeImages",
-          "ec2:RunInstances",
-          "ec2:TerminateInstances"
-        ]
-        Resource = "*"
-      },
-      # KMS for encryption (if needed)
-      {
-        Sid    = "KMSManagement"
-        Effect = "Allow"
-        Action = [
+          "sts:GetCallerIdentity",
+          "tag:*",
           "kms:CreateGrant",
           "kms:DescribeKey",
           "kms:ListAliases"
@@ -467,15 +216,19 @@ resource "aws_iam_policy" "eks_terraform_policy" {
   })
 
   tags = {
-    Name        = var.eks_policy_name
+    Name        = "${var.eks_policy_name}-Support"
     ManagedBy   = "Terraform"
     Environment = var.environment
-    Purpose     = "EKS cluster and infrastructure creation via Terraform"
   }
 }
 
-# Attach EKS Terraform Policy to Role
-resource "aws_iam_role_policy_attachment" "eks_terraform_attachment" {
+# Attach both policies to the role
+resource "aws_iam_role_policy_attachment" "eks_terraform_attachment_core" {
   role       = aws_iam_role.github_actions_eks_terraform.name
-  policy_arn = aws_iam_policy.eks_terraform_policy.arn
+  policy_arn = aws_iam_policy.eks_terraform_policy_core.arn
+}
+
+resource "aws_iam_role_policy_attachment" "eks_terraform_attachment_support" {
+  role       = aws_iam_role.github_actions_eks_terraform.name
+  policy_arn = aws_iam_policy.eks_terraform_policy_support.arn
 }

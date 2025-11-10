@@ -18,14 +18,24 @@ output "eks_terraform_role_name" {
   value       = aws_iam_role.github_actions_eks_terraform.name
 }
 
-output "eks_terraform_policy_arn" {
-  description = "ARN of the EKS Terraform policy"
-  value       = aws_iam_policy.eks_terraform_policy.arn
+output "eks_terraform_policy_core_arn" {
+  description = "ARN of the EKS Terraform core policy"
+  value       = aws_iam_policy.eks_terraform_policy_core.arn
 }
 
-output "eks_terraform_policy_name" {
-  description = "Name of the EKS Terraform policy"
-  value       = aws_iam_policy.eks_terraform_policy.name
+output "eks_terraform_policy_core_name" {
+  description = "Name of the EKS Terraform core policy"
+  value       = aws_iam_policy.eks_terraform_policy_core.name
+}
+
+output "eks_terraform_policy_support_arn" {
+  description = "ARN of the EKS Terraform support policy"
+  value       = aws_iam_policy.eks_terraform_policy_support.arn
+}
+
+output "eks_terraform_policy_support_name" {
+  description = "Name of the EKS Terraform support policy"
+  value       = aws_iam_policy.eks_terraform_policy_support.name
 }
 
 output "authorized_repository_pattern" {

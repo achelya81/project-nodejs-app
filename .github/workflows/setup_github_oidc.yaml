@@ -145,14 +145,18 @@ jobs:
           OIDC_PROVIDER_ARN=$(terraform output -raw oidc_provider_arn)
           EKS_ROLE_ARN=$(terraform output -raw eks_terraform_role_arn)
           EKS_ROLE_NAME=$(terraform output -raw eks_terraform_role_name)
-          EKS_POLICY_ARN=$(terraform output -raw eks_terraform_policy_arn)
-          EKS_POLICY_NAME=$(terraform output -raw eks_terraform_policy_name)
+          EKS_POLICY_CORE_ARN=$(terraform output -raw eks_terraform_policy_core_arn)
+          EKS_POLICY_CORE_NAME=$(terraform output -raw eks_terraform_policy_core_name)
+          EKS_POLICY_SUPPORT_ARN=$(terraform output -raw eks_terraform_policy_support_arn)
+          EKS_POLICY_SUPPORT_NAME=$(terraform output -raw eks_terraform_policy_support_name)
           
           echo "oidc_provider_arn=$OIDC_PROVIDER_ARN" >> $GITHUB_OUTPUT
           echo "eks_role_arn=$EKS_ROLE_ARN" >> $GITHUB_OUTPUT
           echo "eks_role_name=$EKS_ROLE_NAME" >> $GITHUB_OUTPUT
-          echo "eks_policy_arn=$EKS_POLICY_ARN" >> $GITHUB_OUTPUT
-          echo "eks_policy_name=$EKS_POLICY_NAME" >> $GITHUB_OUTPUT
+          echo "eks_policy_core_arn=$EKS_POLICY_CORE_ARN" >> $GITHUB_OUTPUT
+          echo "eks_policy_core_name=$EKS_POLICY_CORE_NAME" >> $GITHUB_OUTPUT
+          echo "eks_policy_support_arn=$EKS_POLICY_SUPPORT_ARN" >> $GITHUB_OUTPUT
+          echo "eks_policy_support_name=$EKS_POLICY_SUPPORT_NAME" >> $GITHUB_OUTPUT
 
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
@@ -188,8 +192,12 @@ jobs:
           echo "#### EKS Infrastructure Role" >> $GITHUB_STEP_SUMMARY
           echo "**Role Name:** \`${{ steps.terraform-outputs.outputs.eks_role_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Role ARN:** \`${{ steps.terraform-outputs.outputs.eks_role_arn }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Policy Name:** \`${{ steps.terraform-outputs.outputs.eks_policy_name }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Policy ARN:** \`${{ steps.terraform-outputs.outputs.eks_policy_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Policies Attached:**" >> $GITHUB_STEP_SUMMARY
+          echo "1. Core Policy: \`${{ steps.terraform-outputs.outputs.eks_policy_core_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "   - ARN: \`${{ steps.terraform-outputs.outputs.eks_policy_core_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "2. Support Policy: \`${{ steps.terraform-outputs.outputs.eks_policy_support_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "   - ARN: \`${{ steps.terraform-outputs.outputs.eks_policy_support_arn }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Workflows Enabled" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ \`setup_github_oidc.yaml\` - OIDC infrastructure management" >> $GITHUB_STEP_SUMMARY
