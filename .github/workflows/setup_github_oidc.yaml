@@ -181,7 +181,7 @@ jobs:
       - name: Create Summary
         if: inputs.action == 'create'
         run: |
-          echo "### GitHub OIDC Setup Complete for S3 Bucket Creation!" >> $GITHUB_STEP_SUMMARY
+          printf "### GitHub OIDC Setup Complete for S3 Bucket Creation\n" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### OIDC Provider Details" >> $GITHUB_STEP_SUMMARY
           echo "**OIDC Provider ARN:** \`${{ steps.terraform-outputs.outputs.oidc_provider_arn }}\`" >> $GITHUB_STEP_SUMMARY
@@ -258,7 +258,7 @@ jobs:
       - name: Destroy Summary
         if: inputs.action == 'destroy'
         run: |
-          echo "### GitHub OIDC Infrastructure Destroyed!" >> $GITHUB_STEP_SUMMARY
+          printf "### GitHub OIDC Infrastructure Destroyed\n" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**GitHub Org:** \`${{ inputs.github_org }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Repository:** \`${{ inputs.github_repo }}\`" >> $GITHUB_STEP_SUMMARY
