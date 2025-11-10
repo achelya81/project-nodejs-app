@@ -59,7 +59,7 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
 
 # IAM Role for ECR Push with OIDC
 resource "aws_iam_role" "ecr_github_actions" {
-  name        = "ECR-image-api-repo-Role"
+  name        = "Role-GitHubActionsECRPushToRepo-api"
   description = "Role for GitHub Actions to push images to ECR using OIDC"
 
   assume_role_policy = jsonencode({
@@ -84,7 +84,7 @@ resource "aws_iam_role" "ecr_github_actions" {
   })
 
   tags = {
-    Name        = "ECR-image-api-repo-Role"
+    Name        = "Role-GitHubActionsECRPushToRepo-api"
     ManagedBy   = "Terraform"
     Environment = var.environment
   }

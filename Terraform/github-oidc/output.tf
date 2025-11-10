@@ -18,6 +18,11 @@ output "ecr_role_name" {
   value       = aws_iam_role.ecr_github_actions.name
 }
 
+output "ecr_role_full_arn" {
+  description = "Full ARN of the ECR GitHub Actions role"
+  value       = "arn:aws:iam::841740285950:role/Role-GitHubActionsECRPushToRepo-api"
+}
+
 output "ecr_policy_arn" {
   description = "ARN of the ECR push policy"
   value       = aws_iam_policy.ecr_push_policy.arn
