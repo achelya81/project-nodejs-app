@@ -37,3 +37,24 @@ output "aws_account_id" {
   description = "AWS Account ID where resources are created"
   value       = data.aws_caller_identity.current.account_id
 }
+
+# EKS Infrastructure Outputs
+output "eks_terraform_role_arn" {
+  description = "ARN of the EKS Terraform role for create_cluster.yaml"
+  value       = aws_iam_role.github_actions_eks_terraform.arn
+}
+
+output "eks_terraform_role_name" {
+  description = "Name of the EKS Terraform role"
+  value       = aws_iam_role.github_actions_eks_terraform.name
+}
+
+output "eks_terraform_policy_arn" {
+  description = "ARN of the EKS Terraform policy"
+  value       = aws_iam_policy.eks_terraform_policy.arn
+}
+
+output "eks_terraform_policy_name" {
+  description = "Name of the EKS Terraform policy"
+  value       = aws_iam_policy.eks_terraform_policy.name
+}

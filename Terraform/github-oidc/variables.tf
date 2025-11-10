@@ -27,3 +27,15 @@ variable "policy_name" {
   type        = string
   default     = "CustomGitHubActionsTerraformToS3Policy"
 }
+
+variable "eks_role_name" {
+  description = "IAM role name for EKS infrastructure creation"
+  type        = string
+  default     = "Role-GitHubActionsTerraformEKSInfra"
+}
+
+variable "eks_policy_name" {
+  description = "IAM policy name for EKS infrastructure creation"
+  type        = string
+  default     = "CustomGitHubActionsTerraformEKSInfraPolicy"
+}

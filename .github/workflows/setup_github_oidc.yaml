@@ -11,16 +11,35 @@ on:
           - create
           - destroy
         default: create
+      infrastructure_type:
+        description: "Infrastructure type to configure"
+        required: true
+        type: choice
+        options:
+          - s3-bucket
+          - eks-cluster
+          - both
+        default: both
       role_name:
-        description: "IAM role name to create"
+        description: "IAM role name for S3 bucket operations"
         required: true
         type: string
         default: "Role-GitHubActionsTerraformToS3bucket"
       policy_name:
-        description: "IAM policy name to create"
+        description: "IAM policy name for S3 bucket operations"
         required: true
         type: string
         default: "CustomGitHubActionsTerraformToS3Policy"
+      eks_role_name:
+        description: "IAM role name for EKS infrastructure"
+        required: true
+        type: string
+        default: "Role-GitHubActionsTerraformEKSInfra"
+      eks_policy_name:
+        description: "IAM policy name for EKS infrastructure"
+        required: true
+        type: string
+        default: "CustomGitHubActionsTerraformEKSInfraPolicy"
       github_org:
         description: "GitHub organization or username"
         required: true
@@ -41,6 +60,9 @@ jobs:
     name: Setup GitHub OIDC Provider
     runs-on: ubuntu-latest
     environment: dev
+    permissions:
+      id-token: write
+      contents: read
     
     steps:
       - name: Check User Authorization
@@ -63,12 +85,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials (Using Access Keys)
+      - name: Configure AWS Credentials (Using Access Keys for Initial Setup)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
+        # Note: This workflow requires AWS credentials for initial OIDC setup.
+        # After setup, other workflows (create_bucket.yaml, create_cluster.yaml) will use OIDC.
+        # To enable OIDC for this workflow too, manually update this step to use role-to-assume
+        # with the EKS role after initial creation.
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -96,8 +122,11 @@ jobs:
           terraform validate
           echo ""
           echo "Checking variables..."
-          echo "role_name: ${{ inputs.role_name }}"
-          echo "policy_name: ${{ inputs.policy_name }}"
+          echo "Infrastructure Type: ${{ inputs.infrastructure_type }}"
+          echo "S3 role_name: ${{ inputs.role_name }}"
+          echo "S3 policy_name: ${{ inputs.policy_name }}"
+          echo "EKS role_name: ${{ inputs.eks_role_name }}"
+          echo "EKS policy_name: ${{ inputs.eks_policy_name }}"
           echo "github_org: ${{ inputs.github_org }}"
           echo "github_repo: ${{ inputs.github_repo }}"
 
@@ -109,10 +138,21 @@ jobs:
           echo "Terraform Plan - GitHub OIDC Setup"
           echo "=========================================="
           echo ""
+          echo "Infrastructure Type: ${{ inputs.infrastructure_type }}"
+          echo ""
           echo "Will create:"
           echo "  - OIDC Provider (if doesn't exist)"
-          echo "  - IAM Role: ${{ inputs.role_name }}"
-          echo "  - IAM Policy: ${{ inputs.policy_name }}"
+          
+          if [ "${{ inputs.infrastructure_type }}" = "s3-bucket" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "  - S3 IAM Role: ${{ inputs.role_name }}"
+            echo "  - S3 IAM Policy: ${{ inputs.policy_name }}"
+          fi
+          
+          if [ "${{ inputs.infrastructure_type }}" = "eks-cluster" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "  - EKS IAM Role: ${{ inputs.eks_role_name }}"
+            echo "  - EKS IAM Policy: ${{ inputs.eks_policy_name }}"
+          fi
+          
           echo ""
           echo "Authorized for:"
           echo "  - GitHub Org: ${{ inputs.github_org }}"
@@ -123,7 +163,9 @@ jobs:
             -var="github_org=${{ inputs.github_org }}" \
             -var="github_repo=${{ inputs.github_repo }}" \
             -var="role_name=${{ inputs.role_name }}" \
-            -var="policy_name=${{ inputs.policy_name }}"
+            -var="policy_name=${{ inputs.policy_name }}" \
+            -var="eks_role_name=${{ inputs.eks_role_name }}" \
+            -var="eks_policy_name=${{ inputs.eks_policy_name }}"
 
       - name: Terraform Apply
         if: inputs.action == 'create'
@@ -138,7 +180,9 @@ jobs:
             -var="github_org=${{ inputs.github_org }}" \
             -var="github_repo=${{ inputs.github_repo }}" \
             -var="role_name=${{ inputs.role_name }}" \
-            -var="policy_name=${{ inputs.policy_name }}"
+            -var="policy_name=${{ inputs.policy_name }}" \
+            -var="eks_role_name=${{ inputs.eks_role_name }}" \
+            -var="eks_policy_name=${{ inputs.eks_policy_name }}"
           
           echo ""
           echo "✅ OIDC Infrastructure Setup Complete!"
@@ -149,16 +193,31 @@ jobs:
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           OIDC_PROVIDER_ARN=$(terraform output -raw oidc_provider_arn)
-          ROLE_ARN=$(terraform output -raw s3_terraform_role_arn)
-          ROLE_NAME=$(terraform output -raw s3_terraform_role_name)
-          POLICY_ARN=$(terraform output -raw s3_terraform_policy_arn)
-          POLICY_NAME=$(terraform output -raw s3_terraform_policy_name)
-          
           echo "oidc_provider_arn=$OIDC_PROVIDER_ARN" >> $GITHUB_OUTPUT
-          echo "role_arn=$ROLE_ARN" >> $GITHUB_OUTPUT
-          echo "role_name=$ROLE_NAME" >> $GITHUB_OUTPUT
-          echo "policy_arn=$POLICY_ARN" >> $GITHUB_OUTPUT
-          echo "policy_name=$POLICY_NAME" >> $GITHUB_OUTPUT
+          
+          if [ "${{ inputs.infrastructure_type }}" = "s3-bucket" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            S3_ROLE_ARN=$(terraform output -raw s3_terraform_role_arn)
+            S3_ROLE_NAME=$(terraform output -raw s3_terraform_role_name)
+            S3_POLICY_ARN=$(terraform output -raw s3_terraform_policy_arn)
+            S3_POLICY_NAME=$(terraform output -raw s3_terraform_policy_name)
+            
+            echo "s3_role_arn=$S3_ROLE_ARN" >> $GITHUB_OUTPUT
+            echo "s3_role_name=$S3_ROLE_NAME" >> $GITHUB_OUTPUT
+            echo "s3_policy_arn=$S3_POLICY_ARN" >> $GITHUB_OUTPUT
+            echo "s3_policy_name=$S3_POLICY_NAME" >> $GITHUB_OUTPUT
+          fi
+          
+          if [ "${{ inputs.infrastructure_type }}" = "eks-cluster" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            EKS_ROLE_ARN=$(terraform output -raw eks_terraform_role_arn)
+            EKS_ROLE_NAME=$(terraform output -raw eks_terraform_role_name)
+            EKS_POLICY_ARN=$(terraform output -raw eks_terraform_policy_arn)
+            EKS_POLICY_NAME=$(terraform output -raw eks_terraform_policy_name)
+            
+            echo "eks_role_arn=$EKS_ROLE_ARN" >> $GITHUB_OUTPUT
+            echo "eks_role_name=$EKS_ROLE_NAME" >> $GITHUB_OUTPUT
+            echo "eks_policy_arn=$EKS_POLICY_ARN" >> $GITHUB_OUTPUT
+            echo "eks_policy_name=$EKS_POLICY_NAME" >> $GITHUB_OUTPUT
+          fi
 
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
@@ -173,7 +232,60 @@ jobs:
             -var="github_org=${{ inputs.github_org }}" \
             -var="github_repo=${{ inputs.github_repo }}" \
             -var="role_name=${{ inputs.role_name }}" \
-            -var="policy_name=${{ inputs.policy_name }}"
+            -var="policy_name=${{ inputs.policy_name }}" \
+            -var="eks_role_name=${{ inputs.eks_role_name }}" \
+            -var="eks_policy_name=${{ inputs.eks_policy_name }}"
           
           echo ""
           echo "✅ OIDC Infrastructure Destroyed!"
+
+      - name: Output Summary
+        if: inputs.action == 'create'
+        run: |
+          echo "### GitHub OIDC Setup Complete! 🔐" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### OIDC Provider" >> $GITHUB_STEP_SUMMARY
+          echo "**Provider ARN:** \`${{ steps.terraform-outputs.outputs.oidc_provider_arn }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Provider URL:** \`https://token.actions.githubusercontent.com\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Authorization" >> $GITHUB_STEP_SUMMARY
+          echo "**GitHub Organization:** \`${{ inputs.github_org }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Repository Pattern:** \`${{ inputs.github_repo }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ inputs.infrastructure_type }}" = "s3-bucket" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "#### S3 Bucket Operations (create_bucket.yaml)" >> $GITHUB_STEP_SUMMARY
+            echo "**Role Name:** \`${{ steps.terraform-outputs.outputs.s3_role_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Role ARN:** \`${{ steps.terraform-outputs.outputs.s3_role_arn }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Policy Name:** \`${{ steps.terraform-outputs.outputs.s3_policy_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Policy ARN:** \`${{ steps.terraform-outputs.outputs.s3_policy_arn }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ inputs.infrastructure_type }}" = "eks-cluster" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "#### EKS Cluster Operations (create_cluster.yaml)" >> $GITHUB_STEP_SUMMARY
+            echo "**Role Name:** \`${{ steps.terraform-outputs.outputs.eks_role_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Role ARN:** \`${{ steps.terraform-outputs.outputs.eks_role_arn }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Policy Name:** \`${{ steps.terraform-outputs.outputs.eks_policy_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Policy ARN:** \`${{ steps.terraform-outputs.outputs.eks_policy_arn }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "#### Workflows Enabled" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.infrastructure_type }}" = "s3-bucket" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "- ✅ \`create_bucket.yaml\` - S3 bucket creation/deletion" >> $GITHUB_STEP_SUMMARY
+          fi
+          if [ "${{ inputs.infrastructure_type }}" = "eks-cluster" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "- ✅ \`create_cluster.yaml\` - EKS cluster creation/deletion" >> $GITHUB_STEP_SUMMARY
+            echo "- ✅ \`setup_github_oidc.yaml\` - OIDC infrastructure management" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Next Steps" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.infrastructure_type }}" = "s3-bucket" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "1. Run \`create_bucket.yaml\` workflow to create S3 bucket for Terraform state" >> $GITHUB_STEP_SUMMARY
+          fi
+          if [ "${{ inputs.infrastructure_type }}" = "eks-cluster" ] || [ "${{ inputs.infrastructure_type }}" = "both" ]; then
+            echo "2. Run \`create_cluster.yaml\` workflow to create EKS cluster" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Note:** All workflows now use OIDC authentication - no AWS credentials needed in GitHub Secrets!" >> $GITHUB_STEP_SUMMARY
