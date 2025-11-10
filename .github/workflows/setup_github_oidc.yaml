@@ -1,4 +1,4 @@
-name: Setup GitHub Actions OIDC for AWS
+name: Setup GitHub Actions OIDC for AWS Infra
 
 on:
   workflow_dispatch:
