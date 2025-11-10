@@ -75,9 +75,31 @@ jobs:
         with:
           terraform_version: "1.0"
 
+      - name: Clean Terraform Cache
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          echo "Cleaning Terraform cache..."
+          rm -rf .terraform .terraform.lock.hcl
+          echo "Cache cleaned"
+
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
-        run: terraform init
+        run: |
+          echo "Initializing Terraform..."
+          terraform init
+          echo "Terraform initialized successfully"
+
+      - name: Validate Terraform Configuration
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          echo "Validating Terraform configuration..."
+          terraform validate
+          echo ""
+          echo "Checking variables..."
+          echo "role_name: ${{ inputs.role_name }}"
+          echo "policy_name: ${{ inputs.policy_name }}"
+          echo "github_org: ${{ inputs.github_org }}"
+          echo "github_repo: ${{ inputs.github_repo }}"
 
       - name: Terraform Plan
         if: inputs.action == 'create'
