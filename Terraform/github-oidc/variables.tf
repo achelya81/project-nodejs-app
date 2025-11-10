@@ -16,18 +16,6 @@ variable "github_repo" {
   default     = "*"
 }
 
-variable "role_name" {
-  description = "IAM role name to create"
-  type        = string
-  default     = "Role-GitHubActionsTerraformToS3bucket"
-}
-
-variable "policy_name" {
-  description = "IAM policy name to create"
-  type        = string
-  default     = "CustomGitHubActionsTerraformToS3Policy"
-}
-
 variable "eks_role_name" {
   description = "IAM role name for EKS infrastructure creation"
   type        = string

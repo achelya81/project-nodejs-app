@@ -57,150 +57,9 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
   }
 }
 
-# IAM Role for S3 Bucket Creation via Terraform
-resource "aws_iam_role" "github_actions_s3_terraform" {
-  name        = var.role_name
-  description = "Role for GitHub Actions to create S3 buckets using Terraform"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Principal = {
-          Federated = local.oidc_provider_arn
-        }
-        Action = "sts:AssumeRoleWithWebIdentity"
-        Condition = {
-          StringEquals = {
-            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          }
-          StringLike = {
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo}:*"
-          }
-        }
-      }
-    ]
-  })
-
-  tags = {
-    Name        = var.role_name
-    ManagedBy   = "Terraform"
-    Environment = var.environment
-    Purpose     = "S3 bucket creation via Terraform"
-    Workflows   = "create_bucket.yaml"
-  }
-}
-
-# IAM Policy for S3 Bucket Creation via Terraform
-resource "aws_iam_policy" "s3_terraform_policy" {
-  name        = var.policy_name
-  description = "Policy for GitHub Actions to create and manage S3 buckets using Terraform"
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "S3BucketManagement"
-        Effect = "Allow"
-        Action = [
-          "s3:CreateBucket",
-          "s3:DeleteBucket",
-          "s3:ListBucket",
-          "s3:GetBucketLocation",
-          "s3:GetBucketVersioning",
-          "s3:PutBucketVersioning",
-          "s3:GetBucketAcl",
-          "s3:PutBucketAcl",
-          "s3:GetBucketPolicy",
-          "s3:PutBucketPolicy",
-          "s3:DeleteBucketPolicy",
-          "s3:GetBucketPublicAccessBlock",
-          "s3:PutBucketPublicAccessBlock",
-          "s3:DeleteBucketPublicAccessBlock",
-          "s3:GetEncryptionConfiguration",
-          "s3:PutEncryptionConfiguration",
-          "s3:DeleteBucketEncryption",
-          "s3:GetBucketTagging",
-          "s3:PutBucketTagging",
-          "s3:GetBucketLogging",
-          "s3:PutBucketLogging",
-          "s3:GetBucketCORS",
-          "s3:PutBucketCORS",
-          "s3:DeleteBucketCORS",
-          "s3:GetBucketWebsite",
-          "s3:PutBucketWebsite",
-          "s3:DeleteBucketWebsite",
-          "s3:GetBucketNotification",
-          "s3:PutBucketNotification",
-          "s3:GetBucketLifecycleConfiguration",
-          "s3:GetLifecycleConfiguration",
-          "s3:PutBucketLifecycleConfiguration",
-          "s3:PutLifecycleConfiguration",
-          "s3:DeleteBucketLifecycle",
-          "s3:GetReplicationConfiguration",
-          "s3:PutReplicationConfiguration",
-          "s3:DeleteReplicationConfiguration",
-          "s3:GetAccelerateConfiguration",
-          "s3:PutAccelerateConfiguration",
-          "s3:GetBucketRequestPayment",
-          "s3:PutBucketRequestPayment",
-          "s3:GetBucketObjectLockConfiguration",
-          "s3:PutBucketObjectLockConfiguration",
-          "s3:GetBucketOwnershipControls",
-          "s3:PutBucketOwnershipControls",
-          "s3:DeleteBucketOwnershipControls",
-          "s3:*"
-        ]
-        Resource = "arn:aws:s3:::*"
-      },
-      {
-        Sid    = "S3ObjectOperations"
-        Effect = "Allow"
-        Action = [
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject",
-          "s3:ListObjectVersions",
-          "s3:GetObjectVersion",
-          "s3:DeleteObjectVersion",
-          "s3:GetObjectAcl",
-          "s3:PutObjectAcl",
-          "s3:GetObjectAttributes",
-          "s3:GetObjectVersionAttributes",
-          "s3:RestoreObject"
-        ]
-        Resource = "arn:aws:s3:::*/*"
-      },
-      {
-        Sid    = "S3ListAllBuckets"
-        Effect = "Allow"
-        Action = [
-          "s3:ListAllMyBuckets",
-          "s3:HeadBucket",
-          "s3:GetBucketLocation"
-        ]
-        Resource = "*"
-      }
-    ]
-  })
-
-  tags = {
-    Name        = var.policy_name
-    ManagedBy   = "Terraform"
-    Environment = var.environment
-    Purpose     = "S3 bucket creation via Terraform"
-  }
-}
-
-# Attach S3 Terraform Policy to Role
-resource "aws_iam_role_policy_attachment" "s3_terraform_attachment" {
-  role       = aws_iam_role.github_actions_s3_terraform.name
-  policy_arn = aws_iam_policy.s3_terraform_policy.arn
-}
-
 # ========================================
 # EKS Infrastructure Role and Policy
+# (Used by setup_github_oidc.yaml and create_cluster.yaml)
 # ========================================
 
 # IAM Role for EKS Cluster Creation via Terraform
@@ -484,25 +343,46 @@ resource "aws_iam_policy" "eks_terraform_policy" {
         ]
         Resource = "arn:aws:logs:*:*:log-group:/aws/eks/*"
       },
-      # S3 for Terraform State
+      # S3 for Terraform State and Bucket Management
       {
-        Sid    = "S3StateManagement"
+        Sid    = "S3Management"
         Effect = "Allow"
         Action = [
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject",
+          "s3:CreateBucket",
+          "s3:DeleteBucket",
           "s3:ListBucket",
           "s3:GetBucketLocation",
           "s3:GetBucketVersioning",
+          "s3:PutBucketVersioning",
+          "s3:GetBucketAcl",
+          "s3:PutBucketAcl",
+          "s3:GetBucketPolicy",
+          "s3:PutBucketPolicy",
+          "s3:DeleteBucketPolicy",
+          "s3:GetBucketPublicAccessBlock",
+          "s3:PutBucketPublicAccessBlock",
+          "s3:DeleteBucketPublicAccessBlock",
+          "s3:GetEncryptionConfiguration",
+          "s3:PutEncryptionConfiguration",
+          "s3:DeleteBucketEncryption",
+          "s3:GetBucketTagging",
+          "s3:PutBucketTagging",
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject",
+          "s3:ListObjectVersions",
           "s3:GetObjectVersion",
-          "s3:ListBucketVersions"
+          "s3:DeleteObjectVersion",
+          "s3:GetObjectAcl",
+          "s3:PutObjectAcl",
+          "s3:ListBucketVersions",
+          "s3:ListAllMyBuckets",
+          "s3:HeadBucket",
+          "s3:*"
         ]
         Resource = [
-          "arn:aws:s3:::*-terraform-state-*",
-          "arn:aws:s3:::*-terraform-state-*/*",
-          "arn:aws:s3:::super-unique-s3-bucket-name-*",
-          "arn:aws:s3:::super-unique-s3-bucket-name-*/*"
+          "arn:aws:s3:::*",
+          "arn:aws:s3:::*/*"
         ]
       },
       # STS for identity verification
