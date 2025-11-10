@@ -139,9 +139,67 @@ jobs:
             -backend-config="bucket=${{ inputs.bucket_name }}" \
             -backend-config="region=${{ inputs.region }}"
           echo "Backend initialized successfully with S3 native state locking!"
+
+      - name: Import Existing IAM Resources
+        if: inputs.action == 'create'
+        working-directory: ${{ env.WORKING_DIR }}
+        continue-on-error: true
+        run: |
+          echo "=========================================="
+          echo "Checking for existing IAM resources..."
+          echo "=========================================="
           echo ""
-          echo "Note: Terraform will skip creating resources that already exist"
-          echo "Lifecycle rules prevent recreation of existing IAM resources"
+          
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          IMPORTED=0
+          
+          # Check and import cluster role
+          if aws iam get-role --role-name ${{ inputs.cluster_name }}-cluster-role 2>/dev/null >/dev/null; then
+            echo "✓ Found existing cluster role: ${{ inputs.cluster_name }}-cluster-role"
+            if terraform import module.iam_roles_basic.aws_iam_role.eks_cluster ${{ inputs.cluster_name }}-cluster-role 2>/dev/null; then
+              echo "  → Imported successfully"
+              IMPORTED=$((IMPORTED + 1))
+            else
+              echo "  → Already in state or import failed (continuing)"
+            fi
+          else
+            echo "✗ Cluster role not found (will be created)"
+          fi
+          
+          echo ""
+          
+          # Check and import node role
+          if aws iam get-role --role-name ${{ inputs.cluster_name }}-node-group-role 2>/dev/null >/dev/null; then
+            echo "✓ Found existing node role: ${{ inputs.cluster_name }}-node-group-role"
+            if terraform import module.iam_roles_basic.aws_iam_role.eks_nodes ${{ inputs.cluster_name }}-node-group-role 2>/dev/null; then
+              echo "  → Imported successfully"
+              IMPORTED=$((IMPORTED + 1))
+            else
+              echo "  → Already in state or import failed (continuing)"
+            fi
+          else
+            echo "✗ Node role not found (will be created)"
+          fi
+          
+          echo ""
+          
+          # Check and import secrets manager policy
+          if aws iam get-policy --policy-arn arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null >/dev/null; then
+            echo "✓ Found existing secrets manager policy: ${{ inputs.cluster_name }}-secrets-manager-policy"
+            if terraform import module.iam_roles_basic.aws_iam_policy.secrets_manager_policy arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null; then
+              echo "  → Imported successfully"
+              IMPORTED=$((IMPORTED + 1))
+            else
+              echo "  → Already in state or import failed (continuing)"
+            fi
+          else
+            echo "✗ Secrets manager policy not found (will be created)"
+          fi
+          
+          echo ""
+          echo "=========================================="
+          echo "Import Summary: $IMPORTED resource(s) imported"
+          echo "=========================================="
 
       - name: Terraform Plan
         if: inputs.action == 'create'
