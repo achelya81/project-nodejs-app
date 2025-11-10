@@ -21,8 +21,10 @@ resource "aws_iam_role" "eks_cluster" {
   )
 
   lifecycle {
+    create_before_destroy = false
     ignore_changes = [
       assume_role_policy,
+      tags,
     ]
   }
 }
@@ -61,8 +63,10 @@ resource "aws_iam_role" "eks_nodes" {
   )
 
   lifecycle {
+    create_before_destroy = false
     ignore_changes = [
       assume_role_policy,
+      tags,
     ]
   }
 }
@@ -124,8 +128,10 @@ resource "aws_iam_policy" "secrets_manager_policy" {
   tags = var.tags
 
   lifecycle {
+    create_before_destroy = false
     ignore_changes = [
       policy,
+      tags,
     ]
   }
 }
