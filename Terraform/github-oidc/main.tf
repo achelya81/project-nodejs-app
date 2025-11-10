@@ -29,10 +29,26 @@ data "external" "check_oidc_provider" {
   ]
 }
 
-# Local values for OIDC provider
+# Check if IAM Policy already exists
+data "external" "check_iam_policy" {
+  program = ["bash", "-c", <<-EOT
+    POLICY_ARN=$(aws iam list-policies --query "Policies[?PolicyName=='${var.policy_name}'].Arn" --output text 2>/dev/null || echo "")
+    if [ -n "$POLICY_ARN" ]; then
+      echo "{\"arn\":\"$POLICY_ARN\",\"exists\":\"true\"}"
+    else
+      echo "{\"arn\":\"\",\"exists\":\"false\"}"
+    fi
+  EOT
+  ]
+}
+
+# Local values for OIDC provider and IAM policy
 locals {
   oidc_provider_exists = data.external.check_oidc_provider.result.exists == "true"
   oidc_provider_arn    = local.oidc_provider_exists ? data.external.check_oidc_provider.result.arn : aws_iam_openid_connect_provider.github_actions[0].arn
+  
+  policy_exists = data.external.check_iam_policy.result.exists == "true"
+  policy_arn    = local.policy_exists ? data.external.check_iam_policy.result.arn : aws_iam_policy.ecr_push_policy[0].arn
 }
 
 # GitHub OIDC Provider (only create if it doesn't exist)
@@ -90,8 +106,10 @@ resource "aws_iam_role" "ecr_github_actions" {
   }
 }
 
-# IAM Policy for ECR operations
+# IAM Policy for ECR operations (only create if it doesn't exist)
 resource "aws_iam_policy" "ecr_push_policy" {
+  count = local.policy_exists ? 0 : 1
+
   name        = var.policy_name
   description = "Policy for GitHub Actions to push images to ECR"
 
@@ -146,5 +164,5 @@ resource "aws_iam_policy" "ecr_push_policy" {
 # Attach policy to role
 resource "aws_iam_role_policy_attachment" "ecr_push_attachment" {
   role       = aws_iam_role.ecr_github_actions.name
-  policy_arn = aws_iam_policy.ecr_push_policy.arn
+  policy_arn = local.policy_arn
 }

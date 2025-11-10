@@ -25,5 +25,10 @@ output "ecr_role_full_arn" {
 
 output "ecr_policy_arn" {
   description = "ARN of the ECR push policy"
-  value       = aws_iam_policy.ecr_push_policy.arn
+  value       = local.policy_arn
+}
+
+output "ecr_policy_status" {
+  description = "Whether ECR policy was created or already existed"
+  value       = local.policy_exists ? "already-existed" : "newly-created"
 }
