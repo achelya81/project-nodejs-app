@@ -20,7 +20,7 @@ output "ecr_role_name" {
 
 output "ecr_role_full_arn" {
   description = "Full ARN of the ECR GitHub Actions role"
-  value       = "arn:aws:iam::841740285950:role/Role-GitHubActionsECRPushToRepo-api"
+  value       = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.role_name}"
 }
 
 output "ecr_policy_arn" {

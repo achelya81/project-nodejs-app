@@ -1,4 +1,4 @@
-name: Setup GitHub OIDC Provider for AWS
+name: Setup GitHub Actions OIDC for AWS
 
 on:
   workflow_dispatch:
@@ -11,17 +11,16 @@ on:
           - create
           - destroy
         default: create
-      region:
-        description: "AWS region"
+      role_name:
+        description: "IAM role name to create"
         required: true
-        type: choice
-        options:
-          - us-east-1
-          - us-east-2
-          - us-west-1
-          - us-west-2
-          - ca-central-1
-        default: us-east-1
+        type: string
+        default: "Role-GitHubActionsECRPushToRepo-api"
+      policy_name:
+        description: "IAM policy name to create"
+        required: true
+        type: string
+        default: "ECR-GitHub-Actions-Push-Policy"
       github_org:
         description: "GitHub organization or username"
         required: true
@@ -32,6 +31,7 @@ on:
         required: true
         type: string
         default: "api"
+
 
 env:
   WORKING_DIR: './Terraform/github-oidc'
@@ -68,7 +68,7 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ inputs.region }}
+          aws-region: us-east-1
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -83,38 +83,33 @@ jobs:
         if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "=========================================="
           echo "Terraform Plan"
-          echo "=========================================="
           echo ""
-          echo "Terraform will automatically:"
-          echo "  - Check if OIDC provider exists"
-          echo "  - Create it only if it doesn't exist"
-          echo "  - Create IAM role and policy"
+          echo "Will create:"
+          echo "  - OIDC Provider (if doesn't exist)"
+          echo "  - IAM Role: ${{ inputs.role_name }}"
+          echo "  - IAM Policy: ${{ inputs.policy_name }}"
           echo ""
           
           terraform plan \
-            -var="aws_region=${{ inputs.region }}" \
             -var="github_org=${{ inputs.github_org }}" \
-            -var="github_repo=${{ inputs.github_repo }}"
+            -var="github_repo=${{ inputs.github_repo }}" \
+            -var="role_name=${{ inputs.role_name }}" \
+            -var="policy_name=${{ inputs.policy_name }}"
 
       - name: Terraform Apply
         if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "=========================================="
-          echo "Terraform Apply"
-          echo "=========================================="
-          echo ""
+          echo "Applying Terraform configuration..."
           
           terraform apply -auto-approve \
-            -var="aws_region=${{ inputs.region }}" \
             -var="github_org=${{ inputs.github_org }}" \
-            -var="github_repo=${{ inputs.github_repo }}"
+            -var="github_repo=${{ inputs.github_repo }}" \
+            -var="role_name=${{ inputs.role_name }}" \
+            -var="policy_name=${{ inputs.policy_name }}"
           
-          echo ""
           echo "✅ Setup complete!"
-          echo ""
 
       - name: Get Outputs
         if: inputs.action == 'create'
@@ -136,9 +131,10 @@ jobs:
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform destroy -auto-approve \
-            -var="aws_region=${{ inputs.region }}" \
             -var="github_org=${{ inputs.github_org }}" \
-            -var="github_repo=${{ inputs.github_repo }}"
+            -var="github_repo=${{ inputs.github_repo }}" \
+            -var="role_name=${{ inputs.role_name }}" \
+            -var="policy_name=${{ inputs.policy_name }}"
 
       - name: Create Summary
         if: inputs.action == 'create'
@@ -184,7 +180,8 @@ jobs:
         run: |
           echo "### GitHub OIDC Provider Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Role Name:** \`${{ inputs.role_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Policy Name:** \`${{ inputs.policy_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All OIDC resources have been removed:" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ OIDC Provider deleted" >> $GITHUB_STEP_SUMMARY

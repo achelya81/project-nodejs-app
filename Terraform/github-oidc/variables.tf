@@ -1,9 +1,3 @@
-variable "aws_region" {
-  description = "AWS region"
-  type        = string
-  default     = "us-east-1"
-}
-
 variable "environment" {
   description = "Environment name"
   type        = string
@@ -18,4 +12,16 @@ variable "github_org" {
 variable "github_repo" {
   description = "GitHub repository name"
   type        = string
+}
+
+variable "role_name" {
+  description = "IAM role name to create"
+  type        = string
+  default     = "Role-GitHubActionsECRPushToRepo-api"
+}
+
+variable "policy_name" {
+  description = "IAM policy name to create"
+  type        = string
+  default     = "ECR-GitHub-Actions-Push-Policy"
 }

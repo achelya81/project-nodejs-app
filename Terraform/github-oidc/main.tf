@@ -10,7 +10,7 @@ terraform {
 }
 
 provider "aws" {
-  region = var.aws_region
+  region = "us-east-1"  # IAM is global, region doesn't matter
 }
 
 # Data source to get current AWS account ID
@@ -59,7 +59,7 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
 
 # IAM Role for ECR Push with OIDC
 resource "aws_iam_role" "ecr_github_actions" {
-  name        = "Role-GitHubActionsECRPushToRepo-api"
+  name        = var.role_name
   description = "Role for GitHub Actions to push images to ECR using OIDC"
 
   assume_role_policy = jsonencode({
@@ -84,7 +84,7 @@ resource "aws_iam_role" "ecr_github_actions" {
   })
 
   tags = {
-    Name        = "Role-GitHubActionsECRPushToRepo-api"
+    Name        = var.role_name
     ManagedBy   = "Terraform"
     Environment = var.environment
   }
@@ -92,7 +92,7 @@ resource "aws_iam_role" "ecr_github_actions" {
 
 # IAM Policy for ECR operations
 resource "aws_iam_policy" "ecr_push_policy" {
-  name        = "ECR-GitHub-Actions-Push-Policy"
+  name        = var.policy_name
   description = "Policy for GitHub Actions to push images to ECR"
 
   policy = jsonencode({
@@ -137,7 +137,7 @@ resource "aws_iam_policy" "ecr_push_policy" {
   })
 
   tags = {
-    Name        = "ECR-GitHub-Actions-Push-Policy"
+    Name        = var.policy_name
     ManagedBy   = "Terraform"
     Environment = var.environment
   }
