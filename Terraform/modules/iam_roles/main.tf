@@ -19,6 +19,12 @@ resource "aws_iam_role" "eks_cluster" {
       Name = "${var.cluster_name}-cluster-role"
     }
   )
+
+  lifecycle {
+    ignore_changes = [
+      assume_role_policy,
+    ]
+  }
 }
 
 # Attach required policies to EKS Cluster Role
@@ -53,6 +59,12 @@ resource "aws_iam_role" "eks_nodes" {
       Name = "${var.cluster_name}-node-group-role"
     }
   )
+
+  lifecycle {
+    ignore_changes = [
+      assume_role_policy,
+    ]
+  }
 }
 
 # Attach required policies to EKS Node Group Role
@@ -110,6 +122,12 @@ resource "aws_iam_policy" "secrets_manager_policy" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      policy,
+    ]
+  }
 }
 
 # IAM Role for AWS Load Balancer Controller

@@ -49,16 +49,51 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials (Using Access Keys for Initial Setup)
+      - name: Check if OIDC Role Exists
+        id: check_oidc_role
+        continue-on-error: true
+        run: |
+          # Try to check if the role exists (requires AWS credentials or OIDC)
+          if aws sts get-caller-identity > /dev/null 2>&1; then
+            ROLE_EXISTS=$(aws iam get-role --role-name Role-GitHubActionsTerraformEKSInfra 2>&1 | grep -q "NoSuchEntity" && echo "false" || echo "true")
+            echo "role_exists=$ROLE_EXISTS" >> $GITHUB_OUTPUT
+            echo "Role exists: $ROLE_EXISTS"
+          else
+            echo "role_exists=false" >> $GITHUB_OUTPUT
+            echo "Cannot check role - assuming first run"
+          fi
+
+      - name: Configure AWS Credentials (OIDC - if role exists)
+        if: steps.check_oidc_role.outputs.role_exists == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-SetupOIDC-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - name: Configure AWS Credentials (Access Keys - initial setup)
+        if: steps.check_oidc_role.outputs.role_exists != 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-        # Note: This workflow requires AWS credentials for initial OIDC setup.
-        # After setup, other workflows (create_bucket.yaml, create_cluster.yaml) will use OIDC.
-        # To enable OIDC for this workflow too, manually update this step to use role-to-assume
-        # with the EKS role after initial creation.
+
+      - name: Verify AWS Identity
+        run: |
+          echo "=========================================="
+          echo "AWS Authentication"
+          echo "=========================================="
+          echo ""
+          aws sts get-caller-identity
+          echo ""
+          if [ "${{ steps.check_oidc_role.outputs.role_exists }}" = "true" ]; then
+            echo "✅ Using OIDC authentication"
+            echo "Role: Role-GitHubActionsTerraformEKSInfra"
+          else
+            echo "✅ Using AWS credentials (initial setup)"
+          fi
+          echo ""
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3

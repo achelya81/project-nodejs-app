@@ -140,6 +140,33 @@ jobs:
             -backend-config="region=${{ inputs.region }}"
           echo "Backend initialized successfully with S3 native state locking!"
 
+      - name: Import Existing Resources (if any)
+        if: inputs.action == 'create'
+        working-directory: ${{ env.WORKING_DIR }}
+        continue-on-error: true
+        run: |
+          echo "Checking for existing resources to import..."
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          
+          # Try to import IAM roles if they exist
+          if aws iam get-role --role-name ${{ inputs.cluster_name }}-cluster-role 2>/dev/null; then
+            echo "Found existing cluster role, importing..."
+            terraform import module.iam_roles_basic.aws_iam_role.eks_cluster ${{ inputs.cluster_name }}-cluster-role || true
+          fi
+          
+          if aws iam get-role --role-name ${{ inputs.cluster_name }}-node-group-role 2>/dev/null; then
+            echo "Found existing node role, importing..."
+            terraform import module.iam_roles_basic.aws_iam_role.eks_nodes ${{ inputs.cluster_name }}-node-group-role || true
+          fi
+          
+          # Try to import IAM policy if it exists
+          if aws iam get-policy --policy-arn arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null; then
+            echo "Found existing secrets manager policy, importing..."
+            terraform import module.iam_roles_basic.aws_iam_policy.secrets_manager_policy arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy || true
+          fi
+          
+          echo "Import check complete"
+
       - name: Terraform Plan
         if: inputs.action == 'create'
         working-directory: ${{ env.WORKING_DIR }}

@@ -199,7 +199,8 @@ resource "aws_iam_policy" "eks_terraform_policy_support" {
           "iam:ListOpenIDConnectProviders",
           "iam:TagOpenIDConnectProvider",
           "iam:UntagOpenIDConnectProvider",
-          "iam:UpdateOpenIDConnectProviderThumbprint"
+          "iam:UpdateOpenIDConnectProviderThumbprint",
+          "iam:SimulatePrincipalPolicy"
         ]
         Resource = "*"
       },
