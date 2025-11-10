@@ -59,7 +59,7 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
 
 # IAM Role for S3 Bucket Creation via Terraform
 resource "aws_iam_role" "github_actions_s3_terraform" {
-  name        = "Role-GitHubActionsTerraformToS3bucket"
+  name        = var.role_name
   description = "Role for GitHub Actions to create S3 buckets using Terraform"
 
   assume_role_policy = jsonencode({
@@ -84,7 +84,7 @@ resource "aws_iam_role" "github_actions_s3_terraform" {
   })
 
   tags = {
-    Name        = "Role-GitHubActionsTerraformToS3bucket"
+    Name        = var.role_name
     ManagedBy   = "Terraform"
     Environment = var.environment
     Purpose     = "S3 bucket creation via Terraform"
@@ -94,7 +94,7 @@ resource "aws_iam_role" "github_actions_s3_terraform" {
 
 # IAM Policy for S3 Bucket Creation via Terraform
 resource "aws_iam_policy" "s3_terraform_policy" {
-  name        = "CustomGitHubActionsTerraformToS3Policy"
+  name        = var.policy_name
   description = "Policy for GitHub Actions to create and manage S3 buckets using Terraform"
 
   policy = jsonencode({
@@ -171,7 +171,7 @@ resource "aws_iam_policy" "s3_terraform_policy" {
   })
 
   tags = {
-    Name        = "CustomGitHubActionsTerraformToS3Policy"
+    Name        = var.policy_name
     ManagedBy   = "Terraform"
     Environment = var.environment
     Purpose     = "S3 bucket creation via Terraform"

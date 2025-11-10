@@ -15,3 +15,15 @@ variable "github_repo" {
   type        = string
   default     = "*"
 }
+
+variable "role_name" {
+  description = "IAM role name to create"
+  type        = string
+  default     = "Role-GitHubActionsTerraformToS3bucket"
+}
+
+variable "policy_name" {
+  description = "IAM policy name to create"
+  type        = string
+  default     = "CustomGitHubActionsTerraformToS3Policy"
+}
