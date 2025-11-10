@@ -134,7 +134,9 @@ resource "aws_iam_policy" "s3_terraform_policy" {
           "s3:GetBucketNotification",
           "s3:PutBucketNotification",
           "s3:GetBucketLifecycleConfiguration",
+          "s3:GetLifecycleConfiguration",
           "s3:PutBucketLifecycleConfiguration",
+          "s3:PutLifecycleConfiguration",
           "s3:DeleteBucketLifecycle",
           "s3:GetReplicationConfiguration",
           "s3:PutReplicationConfiguration",
@@ -147,7 +149,8 @@ resource "aws_iam_policy" "s3_terraform_policy" {
           "s3:PutBucketObjectLockConfiguration",
           "s3:GetBucketOwnershipControls",
           "s3:PutBucketOwnershipControls",
-          "s3:DeleteBucketOwnershipControls"
+          "s3:DeleteBucketOwnershipControls",
+          "s3:*"
         ]
         Resource = "arn:aws:s3:::*"
       },
