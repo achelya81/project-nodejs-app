@@ -144,7 +144,10 @@ resource "aws_iam_policy" "s3_terraform_policy" {
           "s3:GetBucketRequestPayment",
           "s3:PutBucketRequestPayment",
           "s3:GetBucketObjectLockConfiguration",
-          "s3:PutBucketObjectLockConfiguration"
+          "s3:PutBucketObjectLockConfiguration",
+          "s3:GetBucketOwnershipControls",
+          "s3:PutBucketOwnershipControls",
+          "s3:DeleteBucketOwnershipControls"
         ]
         Resource = "arn:aws:s3:::*"
       },
@@ -159,7 +162,10 @@ resource "aws_iam_policy" "s3_terraform_policy" {
           "s3:GetObjectVersion",
           "s3:DeleteObjectVersion",
           "s3:GetObjectAcl",
-          "s3:PutObjectAcl"
+          "s3:PutObjectAcl",
+          "s3:GetObjectAttributes",
+          "s3:GetObjectVersionAttributes",
+          "s3:RestoreObject"
         ]
         Resource = "arn:aws:s3:::*/*"
       },
