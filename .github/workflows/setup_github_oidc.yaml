@@ -11,6 +11,16 @@ on:
           - create
           - destroy
         default: create
+      role_name:
+        description: "IAM role name to create"
+        required: true
+        type: string
+        default: "Role-GitHubActionsTerraformToS3bucket"
+      policy_name:
+        description: "IAM policy name to create"
+        required: true
+        type: string
+        default: "CustomGitHubActionsTerraformToS3Policy"
       github_org:
         description: "GitHub organization or username"
         required: true
@@ -79,16 +89,8 @@ jobs:
           echo ""
           echo "Will create:"
           echo "  - OIDC Provider (if doesn't exist)"
-          echo ""
-          echo "IAM Roles (Separate for Security):"
-          echo "  - GitHubActions-S3-Backend (for create_bucket.yaml)"
-          echo "  - GitHubActions-EKS-Cluster (for create_cluster.yaml, deploy_app.yaml)"
-          echo "  - GitHubActions-ECR-Images (for create_image_*.yaml)"
-          echo ""
-          echo "IAM Policies:"
-          echo "  - GitHubActions-S3-Backend-Policy"
-          echo "  - GitHubActions-EKS-Cluster-Policy"
-          echo "  - GitHubActions-ECR-Management-Policy"
+          echo "  - IAM Role: ${{ inputs.role_name }}"
+          echo "  - IAM Policy: ${{ inputs.policy_name }}"
           echo ""
           echo "Authorized for:"
           echo "  - GitHub Org: ${{ inputs.github_org }}"
@@ -97,7 +99,9 @@ jobs:
           
           terraform plan \
             -var="github_org=${{ inputs.github_org }}" \
-            -var="github_repo=${{ inputs.github_repo }}"
+            -var="github_repo=${{ inputs.github_repo }}" \
+            -var="role_name=${{ inputs.role_name }}" \
+            -var="policy_name=${{ inputs.policy_name }}"
 
       - name: Terraform Apply
         if: inputs.action == 'create'
@@ -110,7 +114,9 @@ jobs:
           
           terraform apply -auto-approve \
             -var="github_org=${{ inputs.github_org }}" \
-            -var="github_repo=${{ inputs.github_repo }}"
+            -var="github_repo=${{ inputs.github_repo }}" \
+            -var="role_name=${{ inputs.role_name }}" \
+            -var="policy_name=${{ inputs.policy_name }}"
           
           echo ""
           echo "✅ OIDC Infrastructure Setup Complete!"
@@ -143,7 +149,9 @@ jobs:
           
           terraform destroy -auto-approve \
             -var="github_org=${{ inputs.github_org }}" \
-            -var="github_repo=${{ inputs.github_repo }}"
+            -var="github_repo=${{ inputs.github_repo }}" \
+            -var="role_name=${{ inputs.role_name }}" \
+            -var="policy_name=${{ inputs.policy_name }}"
           
           echo ""
           echo "✅ OIDC Infrastructure Destroyed!"
@@ -151,7 +159,7 @@ jobs:
       - name: Create Summary
         if: inputs.action == 'create'
         run: |
-          echo "### GitHub OIDC Setup Complete for S3 Bucket Creation! 🔐" >> $GITHUB_STEP_SUMMARY
+          echo "### GitHub OIDC Setup Complete for S3 Bucket Creation!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### OIDC Provider Details" >> $GITHUB_STEP_SUMMARY
           echo "**OIDC Provider ARN:** \`${{ steps.terraform-outputs.outputs.oidc_provider_arn }}\`" >> $GITHUB_STEP_SUMMARY
@@ -219,23 +227,23 @@ jobs:
           echo "- ✅ Manage bucket lifecycle and replication" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Security Benefits" >> $GITHUB_STEP_SUMMARY
-          echo "- 🔒 No long-lived AWS credentials stored in GitHub secrets" >> $GITHUB_STEP_SUMMARY
-          echo "- 🔄 Temporary credentials automatically rotated (1 hour sessions)" >> $GITHUB_STEP_SUMMARY
-          echo "- 🎯 Role can only be assumed from authorized repositories" >> $GITHUB_STEP_SUMMARY
-          echo "- 📊 Better audit trail in AWS CloudTrail" >> $GITHUB_STEP_SUMMARY
-          echo "- 🛡️ Principle of least privilege - Only S3 permissions granted" >> $GITHUB_STEP_SUMMARY
+          echo "- No long-lived AWS credentials stored in GitHub secrets" >> $GITHUB_STEP_SUMMARY
+          echo "- Temporary credentials automatically rotated (1 hour sessions)" >> $GITHUB_STEP_SUMMARY
+          echo "- Role can only be assumed from authorized repositories" >> $GITHUB_STEP_SUMMARY
+          echo "- Better audit trail in AWS CloudTrail" >> $GITHUB_STEP_SUMMARY
+          echo "- Principle of least privilege - Only S3 permissions granted" >> $GITHUB_STEP_SUMMARY
 
       - name: Destroy Summary
         if: inputs.action == 'destroy'
         run: |
-          echo "### GitHub OIDC Infrastructure Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "### GitHub OIDC Infrastructure Destroyed!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**GitHub Org:** \`${{ inputs.github_org }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Repository:** \`${{ inputs.github_repo }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All OIDC resources have been removed:" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ IAM Role: Role-GitHubActionsTerraformToS3bucket" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ IAM Policy: CustomGitHubActionsTerraformToS3Policy" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ IAM Role: \`${{ inputs.role_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ IAM Policy: \`${{ inputs.policy_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ OIDC Provider (if no other roles use it)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "⚠️ **Note:** You'll need to use AWS credentials again for workflows" >> $GITHUB_STEP_SUMMARY
+          echo "**Note:** You'll need to use AWS credentials again for workflows" >> $GITHUB_STEP_SUMMARY
