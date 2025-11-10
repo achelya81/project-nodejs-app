@@ -49,30 +49,39 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Check if OIDC Role Exists
-        id: check_oidc_role
-        continue-on-error: true
+      - name: Determine Authentication Method
+        id: auth_method
         run: |
-          # Try to check if the role exists (requires AWS credentials or OIDC)
-          if aws sts get-caller-identity > /dev/null 2>&1; then
-            ROLE_EXISTS=$(aws iam get-role --role-name Role-GitHubActionsTerraformEKSInfra 2>&1 | grep -q "NoSuchEntity" && echo "false" || echo "true")
-            echo "role_exists=$ROLE_EXISTS" >> $GITHUB_OUTPUT
-            echo "Role exists: $ROLE_EXISTS"
+          echo "=========================================="
+          echo "Determining Authentication Method"
+          echo "=========================================="
+          echo ""
+          
+          # Check if AWS credentials exist in secrets
+          if [ -n "${{ secrets.AWS_ACCESS_KEY_ID }}" ] && [ -n "${{ secrets.AWS_SECRET_ACCESS_KEY }}" ]; then
+            echo "✓ AWS credentials found in secrets"
+            echo "use_credentials=true" >> $GITHUB_OUTPUT
+            echo "use_oidc=false" >> $GITHUB_OUTPUT
+            echo "Will use AWS credentials"
           else
-            echo "role_exists=false" >> $GITHUB_OUTPUT
-            echo "Cannot check role - assuming first run"
+            echo "✗ AWS credentials not found in secrets"
+            echo "✓ Will attempt OIDC authentication"
+            echo "use_credentials=false" >> $GITHUB_OUTPUT
+            echo "use_oidc=true" >> $GITHUB_OUTPUT
+            echo "Will use OIDC with role: Role-GitHubActionsTerraformEKSInfra"
           fi
+          echo ""
 
-      - name: Configure AWS Credentials (OIDC - if role exists)
-        if: steps.check_oidc_role.outputs.role_exists == 'true'
+      - name: Configure AWS Credentials (OIDC)
+        if: steps.auth_method.outputs.use_oidc == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
           role-session-name: GitHubActions-SetupOIDC-${{ github.run_id }}
           aws-region: us-east-1
 
-      - name: Configure AWS Credentials (Access Keys - initial setup)
-        if: steps.check_oidc_role.outputs.role_exists != 'true'
+      - name: Configure AWS Credentials (Access Keys)
+        if: steps.auth_method.outputs.use_credentials == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -87,12 +96,16 @@ jobs:
           echo ""
           aws sts get-caller-identity
           echo ""
-          if [ "${{ steps.check_oidc_role.outputs.role_exists }}" = "true" ]; then
+          if [ "${{ steps.auth_method.outputs.use_oidc }}" = "true" ]; then
             echo "✅ Using OIDC authentication"
             echo "Role: Role-GitHubActionsTerraformEKSInfra"
+            echo "Session: GitHubActions-SetupOIDC-${{ github.run_id }}"
           else
-            echo "✅ Using AWS credentials (initial setup)"
+            echo "✅ Using AWS credentials"
+            echo "Note: After OIDC setup, you can remove AWS credentials from secrets"
           fi
+          echo "Repository: ${{ github.repository }}"
+          echo "Actor: ${{ github.actor }}"
           echo ""
 
       - name: Setup Terraform
@@ -216,6 +229,23 @@ jobs:
         run: |
           echo "### GitHub OIDC Setup Complete! 🔐" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Show authentication method used
+          if [ "${{ steps.auth_method.outputs.use_oidc }}" = "true" ]; then
+            echo "#### Authentication Method" >> $GITHUB_STEP_SUMMARY
+            echo "✅ **OIDC Authentication** - No AWS credentials needed!" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "#### Authentication Method" >> $GITHUB_STEP_SUMMARY
+            echo "🔑 **AWS Credentials** - Used for this run" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "💡 **Tip:** After OIDC setup is complete, you can:" >> $GITHUB_STEP_SUMMARY
+            echo "1. Remove \`AWS_ACCESS_KEY_ID\` from GitHub Secrets" >> $GITHUB_STEP_SUMMARY
+            echo "2. Remove \`AWS_SECRET_ACCESS_KEY\` from GitHub Secrets" >> $GITHUB_STEP_SUMMARY
+            echo "3. Future runs will automatically use OIDC!" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
           echo "#### OIDC Provider" >> $GITHUB_STEP_SUMMARY
           echo "**Provider ARN:** \`${{ steps.terraform-outputs.outputs.oidc_provider_arn }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Provider URL:** \`https://token.actions.githubusercontent.com\`" >> $GITHUB_STEP_SUMMARY
@@ -234,20 +264,24 @@ jobs:
           echo "2. Support Policy: \`${{ steps.terraform-outputs.outputs.eks_policy_support_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "   - ARN: \`${{ steps.terraform-outputs.outputs.eks_policy_support_arn }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### Workflows Enabled" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ \`setup_github_oidc.yaml\` - OIDC infrastructure management" >> $GITHUB_STEP_SUMMARY
+          echo "#### Workflows Using This Role" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ \`setup_github_oidc.yaml\` - OIDC infrastructure management (this workflow)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ \`create_cluster.yaml\` - EKS cluster creation/deletion" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ \`create_bucket.yaml\` - S3 bucket creation/deletion" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Permissions Included" >> $GITHUB_STEP_SUMMARY
           echo "- VPC & Networking (subnets, NAT gateways, route tables)" >> $GITHUB_STEP_SUMMARY
           echo "- Security Groups" >> $GITHUB_STEP_SUMMARY
           echo "- EKS Cluster & Node Groups" >> $GITHUB_STEP_SUMMARY
-          echo "- IAM Roles & Policies" >> $GITHUB_STEP_SUMMARY
-          echo "- S3 Bucket Management (for Terraform state and bucket creation)" >> $GITHUB_STEP_SUMMARY
+          echo "- IAM Roles, Policies & OIDC Providers" >> $GITHUB_STEP_SUMMARY
+          echo "- S3 Bucket Management (state storage and bucket creation)" >> $GITHUB_STEP_SUMMARY
           echo "- CloudWatch Logs" >> $GITHUB_STEP_SUMMARY
-          echo "- EC2 Instances & Auto Scaling" >> $GITHUB_STEP_SUMMARY
+          echo "- EC2 Instances, Auto Scaling & Instance Profiles" >> $GITHUB_STEP_SUMMARY
+          echo "- Service-Linked Roles" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Next Steps" >> $GITHUB_STEP_SUMMARY
-          echo "1. Run \`create_cluster.yaml\` workflow to create EKS cluster" >> $GITHUB_STEP_SUMMARY
+          echo "1. Run \`create_bucket.yaml\` to create S3 bucket for Terraform state (optional)" >> $GITHUB_STEP_SUMMARY
+          echo "2. Run \`create_cluster.yaml\` to create EKS cluster" >> $GITHUB_STEP_SUMMARY
+          echo "3. All workflows will use OIDC authentication automatically!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Note:** This role includes S3 permissions, so it can also be used for bucket operations!" >> $GITHUB_STEP_SUMMARY
+          echo "**Note:** This role has comprehensive permissions for complete infrastructure management!" >> $GITHUB_STEP_SUMMARY
