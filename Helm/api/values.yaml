@@ -12,6 +12,7 @@ service:
   type: LoadBalancer
 
 
+
 #ingress:
 
 #hpa
