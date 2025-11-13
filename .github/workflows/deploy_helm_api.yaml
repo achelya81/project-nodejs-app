@@ -100,6 +100,47 @@ jobs:
             exit 1
           fi
 
+      - name: Get GitHub Actions Runner IP
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          echo "GitHub Actions Runner IP: $RUNNER_IP"
+
+      - name: Update EKS Cluster Public Access CIDRs
+        run: |
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          RUNNER_IP="${{ steps.runner_ip.outputs.runner_ip }}"
+          
+          echo "Updating cluster public access to allow GitHub Actions runner..."
+          
+          # Get current public access CIDRs
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name "$CLUSTER_NAME" \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json)
+          
+          echo "Current CIDRs: $CURRENT_CIDRS"
+          
+          # Add runner IP to the list (if not already there)
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
+          
+          echo "New CIDRs: $NEW_CIDRS"
+          
+          # Update cluster configuration
+          aws eks update-cluster-config \
+            --name "$CLUSTER_NAME" \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
+          
+          echo "Waiting for cluster update to complete..."
+          aws eks wait cluster-active \
+            --name "$CLUSTER_NAME" \
+            --region ${{ inputs.region }}
+          
+          echo "✅ Cluster public access updated"
+
       - name: Create EKS Access Entry for GitHub Actions
         continue-on-error: true
         run: |
