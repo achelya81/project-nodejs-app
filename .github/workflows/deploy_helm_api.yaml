@@ -1,0 +1,301 @@
+name: Deploy API with Helm (Terraform)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - deploy
+          - destroy
+        default: deploy
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      cluster_name:
+        description: "EKS cluster name"
+        required: true
+        type: string
+        default: "my-eks-cluster"
+      environment:
+        description: "Environment"
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+        default: dev
+      image_tag:
+        description: "Docker image tag"
+        required: true
+        type: string
+        default: "latest"
+      replicas:
+        description: "Number of replicas"
+        required: true
+        type: number
+        default: 2
+      database_name:
+        description: "Database name"
+        required: true
+        type: string
+        default: "myapp"
+      database_user:
+        description: "Database user"
+        required: true
+        type: string
+        default: "appuser"
+      database_password:
+        description: "Database password"
+        required: true
+        type: string
+        default: "apppassword"
+
+env:
+  TF_DIR: './Terraform/helm-deploy'
+  HELM_CHART_PATH: '../../Kubernetes-Helm/api'
+
+jobs:
+  deploy-api:
+    name: Deploy API with Helm
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-HelmDeploy-${{ github.run_id }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Verify EKS Cluster Exists
+        id: check_cluster
+        run: |
+          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "✅ EKS cluster '${{ inputs.cluster_name }}' found"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "❌ ERROR: EKS cluster '${{ inputs.cluster_name }}' does not exist!"
+            exit 1
+          fi
+
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "AWS Account ID: $ACCOUNT_ID"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform init \
+            -backend-config="bucket=terraform-state-${{ steps.account.outputs.account_id }}" \
+            -backend-config="key=helm-deploy/api/${{ inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform validate
+
+      - name: Terraform Plan
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform plan \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=api" \
+            -var="chart_path=${{ env.HELM_CHART_PATH }}" \
+            -var="namespace=nodejs" \
+            -var="environment=${{ inputs.environment }}" \
+            -var="replicas=${{ inputs.replicas }}" \
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
+            -var="image_tag=${{ inputs.image_tag }}" \
+            -var="database_name=${{ inputs.database_name }}" \
+            -var="database_user=${{ inputs.database_user }}" \
+            -var="database_password=${{ inputs.database_password }}" \
+            -out=tfplan
+
+      - name: Terraform Apply
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform apply -auto-approve tfplan
+
+      - name: Get Deployment Info
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        id: deployment_info
+        run: |
+          RELEASE_NAME=$(terraform output -raw release_name)
+          RELEASE_NAMESPACE=$(terraform output -raw release_namespace)
+          RELEASE_STATUS=$(terraform output -raw release_status)
+          RELEASE_VERSION=$(terraform output -raw release_version)
+          
+          echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+          echo "release_namespace=$RELEASE_NAMESPACE" >> $GITHUB_OUTPUT
+          echo "release_status=$RELEASE_STATUS" >> $GITHUB_OUTPUT
+          echo "release_version=$RELEASE_VERSION" >> $GITHUB_OUTPUT
+          
+          echo "✅ Helm Release: $RELEASE_NAME"
+          echo "   Namespace: $RELEASE_NAMESPACE"
+          echo "   Status: $RELEASE_STATUS"
+          echo "   Version: $RELEASE_VERSION"
+
+      - name: Configure kubectl
+        if: inputs.action == 'deploy'
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl version --client
+
+      - name: Verify Deployment
+        if: inputs.action == 'deploy'
+        run: |
+          echo "=========================================="
+          echo "Deployment Verification"
+          echo "=========================================="
+          echo ""
+          
+          echo "Pods:"
+          kubectl get pods -n nodejs -l app=api
+          echo ""
+          
+          echo "Services:"
+          kubectl get svc -n nodejs -l app=api
+          echo ""
+          
+          echo "Ingress:"
+          kubectl get ingress -n nodejs -l app=api
+          echo ""
+
+      - name: Wait for Deployment Rollout
+        if: inputs.action == 'deploy'
+        run: |
+          echo "Waiting for deployment to be ready..."
+          kubectl rollout status deployment/api -n nodejs --timeout=5m
+          echo "✅ Deployment is ready"
+
+      - name: Get Ingress URL
+        if: inputs.action == 'deploy'
+        id: ingress_url
+        continue-on-error: true
+        run: |
+          echo "Waiting for ALB to be provisioned..."
+          sleep 30
+          
+          ALB_URL=$(kubectl get ingress api-ingress -n nodejs -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "")
+          
+          if [ -n "$ALB_URL" ]; then
+            echo "alb_url=http://$ALB_URL" >> $GITHUB_OUTPUT
+            echo "✅ ALB URL: http://$ALB_URL"
+          else
+            echo "alb_url=pending" >> $GITHUB_OUTPUT
+            echo "⏳ ALB is being provisioned"
+          fi
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform destroy -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=api" \
+            -var="chart_path=${{ env.HELM_CHART_PATH }}" \
+            -var="namespace=nodejs" \
+            -var="environment=${{ inputs.environment }}" \
+            -var="replicas=${{ inputs.replicas }}" \
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
+            -var="image_tag=${{ inputs.image_tag }}" \
+            -var="database_name=${{ inputs.database_name }}" \
+            -var="database_user=${{ inputs.database_user }}" \
+            -var="database_password=${{ inputs.database_password }}"
+
+      - name: Deployment Summary
+        if: inputs.action == 'deploy'
+        run: |
+          echo "### API Deployed with Helm! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Namespace:** \`nodejs\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Release:** \`${{ steps.deployment_info.outputs.release_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** \`${{ steps.deployment_info.outputs.release_version }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Status:** \`${{ steps.deployment_info.outputs.release_status }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Image:** \`${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api:${{ inputs.image_tag }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Replicas:** ${{ inputs.replicas }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          ALB_URL="${{ steps.ingress_url.outputs.alb_url }}"
+          if [ "$ALB_URL" = "pending" ]; then
+            echo "#### ⏳ ALB Provisioning" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "ALB is being provisioned (takes 2-3 minutes)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Get the URL with:" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+            echo "kubectl get ingress -n nodejs api-ingress" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "#### 🌐 Access" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**API URL:** $ALB_URL/api" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**Endpoints:**" >> $GITHUB_STEP_SUMMARY
+            echo "- Health: $ALB_URL/api/health" >> $GITHUB_STEP_SUMMARY
+            echo "- Database Test: $ALB_URL/api/db-test" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Useful Commands" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "# View Helm release" >> $GITHUB_STEP_SUMMARY
+          echo "helm list -n nodejs" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View pods" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get pods -n nodejs -l app=api" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View logs" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl logs -n nodejs -l app=api --tail=50 -f" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# Scale deployment" >> $GITHUB_STEP_SUMMARY
+          echo "helm upgrade api ../../Kubernetes-Helm/api --set deployment.replicas=3 -n nodejs" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Destroy Summary
+        if: inputs.action == 'destroy'
+        run: |
+          echo "### API Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All API resources have been removed from the cluster." >> $GITHUB_STEP_SUMMARY
