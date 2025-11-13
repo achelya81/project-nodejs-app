@@ -22,6 +22,11 @@ on:
           - us-west-2
           - ca-central-1
         default: us-east-1
+      s3_bucket_name:
+        description: "S3 bucket name for Terraform state"
+        required: false
+        type: string
+        default: "super-unique-s3-bucket-name-777"
       cluster_name:
         description: "EKS cluster name"
         required: true
@@ -46,11 +51,28 @@ on:
         required: true
         type: number
         default: 2
+      # ConfigMap inputs
+      app_port:
+        description: "Application port"
+        required: true
+        type: number
+        default: 3000
       database_name:
         description: "Database name"
         required: true
         type: string
         default: "myapp"
+      database_host:
+        description: "Database host"
+        required: true
+        type: string
+        default: "mysql-service.nodejs.svc.cluster.local"
+      database_port:
+        description: "Database port"
+        required: true
+        type: string
+        default: "3306"
+      # Secret inputs
       database_user:
         description: "Database user"
         required: true
@@ -105,10 +127,23 @@ jobs:
           echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
           echo "AWS Account ID: $ACCOUNT_ID"
 
+      - name: Determine S3 Bucket Name
+        id: bucket_name
+        run: |
+          if [ -n "${{ inputs.s3_bucket_name }}" ]; then
+            BUCKET_NAME="${{ inputs.s3_bucket_name }}"
+            echo "Using provided bucket name: $BUCKET_NAME"
+          else
+            BUCKET_NAME="terraform-state-${{ steps.account.outputs.account_id }}"
+            echo "Using auto-generated bucket name: $BUCKET_NAME"
+          fi
+          
+          echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
+
       - name: Check if S3 Bucket Exists
         id: check_bucket
         run: |
-          BUCKET_NAME="terraform-state-${{ steps.account.outputs.account_id }}"
+          BUCKET_NAME="${{ steps.bucket_name.outputs.bucket_name }}"
           
           if aws s3api head-bucket --bucket "$BUCKET_NAME" 2>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
@@ -117,13 +152,11 @@ jobs:
             echo "exists=false" >> $GITHUB_OUTPUT
             echo "⚠️ S3 bucket does not exist: $BUCKET_NAME"
           fi
-          
-          echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
 
       - name: Create S3 Bucket for Terraform State
         if: steps.check_bucket.outputs.exists == 'false'
         run: |
-          BUCKET_NAME="${{ steps.check_bucket.outputs.bucket_name }}"
+          BUCKET_NAME="${{ steps.bucket_name.outputs.bucket_name }}"
           REGION="${{ inputs.region }}"
           
           echo "Creating S3 bucket: $BUCKET_NAME"
@@ -166,7 +199,7 @@ jobs:
         working-directory: ${{ env.TF_DIR }}
         run: |
           terraform init \
-            -backend-config="bucket=${{ steps.check_bucket.outputs.bucket_name }}" \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
             -backend-config="key=helm-deploy/api/${{ inputs.environment }}/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
@@ -189,7 +222,10 @@ jobs:
             -var="replicas=${{ inputs.replicas }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
             -var="image_tag=${{ inputs.image_tag }}" \
+            -var="app_port=${{ inputs.app_port }}" \
             -var="database_name=${{ inputs.database_name }}" \
+            -var="database_host=${{ inputs.database_host }}" \
+            -var="database_port=${{ inputs.database_port }}" \
             -var="database_user=${{ inputs.database_user }}" \
             -var="database_password=${{ inputs.database_password }}" \
             -out=tfplan
@@ -284,7 +320,10 @@ jobs:
             -var="replicas=${{ inputs.replicas }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
             -var="image_tag=${{ inputs.image_tag }}" \
+            -var="app_port=${{ inputs.app_port }}" \
             -var="database_name=${{ inputs.database_name }}" \
+            -var="database_host=${{ inputs.database_host }}" \
+            -var="database_port=${{ inputs.database_port }}" \
             -var="database_user=${{ inputs.database_user }}" \
             -var="database_password=${{ inputs.database_password }}"
 
