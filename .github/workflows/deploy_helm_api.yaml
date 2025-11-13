@@ -248,16 +248,11 @@ jobs:
           if kubectl get namespace nodejs 2>/dev/null; then
             echo "✅ Namespace exists"
           else
-            kubectl create namespace nodejs \
-              --dry-run=client -o yaml | \
-              kubectl label -f - \
-                app.kubernetes.io/managed-by=Helm \
-                --dry-run=client -o yaml | \
-              kubectl annotate -f - \
-                meta.helm.sh/release-name=api \
-                meta.helm.sh/release-namespace=nodejs \
-                --dry-run=client -o yaml | \
-              kubectl apply -f -
+            kubectl create namespace nodejs
+            kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm
+            kubectl annotate namespace nodejs \
+              meta.helm.sh/release-name=api \
+              meta.helm.sh/release-namespace=nodejs
             echo "✅ Namespace created with Helm labels"
           fi
 
@@ -451,9 +446,6 @@ jobs:
             else
               echo "✅ CIDRs update completed"
             fi
-          fi
-          else
-            echo "⚠️ No original CIDRs file found, skipping restoration"
           fi
 
       - name: Destroy Summary
