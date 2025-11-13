@@ -330,6 +330,7 @@ jobs:
             -var="database_port=${{ inputs.database_port }}" \
             -var="database_user=${{ inputs.database_user }}" \
             -var="database_password=${{ inputs.database_password }}" \
+            -var="mysql_root_password=" \
             -out=tfplan
           echo "✅ Terraform plan created"
 
@@ -461,7 +462,8 @@ jobs:
             -var="database_host=${{ inputs.database_host }}" \
             -var="database_port=${{ inputs.database_port }}" \
             -var="database_user=${{ inputs.database_user }}" \
-            -var="database_password=${{ inputs.database_password }}"
+            -var="database_password=${{ inputs.database_password }}" \
+            -var="mysql_root_password="
           echo "✅ Terraform destroyed successfully"
 
       - name: Clean Terraform State on Destroy Error
@@ -470,7 +472,7 @@ jobs:
         continue-on-error: true
         run: |
           echo "⚠️ Terraform destroy failed, attempting to remove from state..."
-          terraform state rm module.api_helm.helm_release.app 2>/dev/null || true
+          terraform state rm module.app_helm.helm_release.app 2>/dev/null || true
           echo "✅ State cleaned up"
 
       - name: Deployment Summary

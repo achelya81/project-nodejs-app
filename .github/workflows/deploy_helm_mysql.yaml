@@ -1,0 +1,576 @@
+name: X Deploy Helm 'mysql' with Terraform
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - deploy
+          - destroy
+        default: deploy
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      s3_bucket_name:
+        description: "S3 bucket name for Terraform state"
+        required: false
+        type: string
+        default: "super-unique-s3-bucket-name-777"
+      cluster_name:
+        description: "EKS cluster name"
+        required: true
+        type: string
+        default: "my-eks-cluster"
+      # MySQL Configuration
+      mysql_database:
+        description: "MySQL database name"
+        required: true
+        type: string
+        default: "myapp"
+      mysql_root_password:
+        description: "MySQL root password"
+        required: true
+        type: string
+        default: "rootpassword"
+      mysql_user:
+        description: "MySQL application user"
+        required: true
+        type: string
+        default: "appuser"
+      mysql_password:
+        description: "MySQL application password"
+        required: true
+        type: string
+        default: "apppassword"
+
+env:
+  TF_DIR: './Terraform/helm-deploy'
+  HELM_CHART_PATH: './Kubernetes-Helm/mysql'
+  ENVIRONMENT: 'dev'
+  MYSQL_IMAGE_TAG: '8.0'
+  REPLICAS: '1'
+  MYSQL_PORT: '3306'
+
+jobs:
+  deploy-mysql:
+    name: Deploy MySQL with Helm
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-HelmDeploy-${{ github.run_id }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "✅ AWS Account: $ACCOUNT_ID"
+
+      - name: Verify EKS Cluster Exists
+        id: check_cluster
+        run: |
+          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "✅ EKS cluster found"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "❌ EKS cluster not found"
+            exit 1
+          fi
+
+      - name: Get GitHub Actions Runner IP
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          if [[ $RUNNER_IP =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+            echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+            echo "✅ Runner IP: $RUNNER_IP"
+          else
+            echo "❌ Invalid IP format"
+            exit 1
+          fi
+
+      - name: Save Original CIDRs
+        id: save_cidrs
+        run: |
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json | jq -c .)
+          echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
+          echo "✅ Original CIDRs saved"
+
+      - name: Update Cluster Public Access CIDRs
+        run: |
+          CURRENT_CIDRS=$(cat /tmp/original_cidrs.json)
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "${{ steps.runner_ip.outputs.runner_ip }}/32" '. + [$ip] | unique')
+          aws eks update-cluster-config \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
+          aws eks wait cluster-active \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }}
+          echo "✅ Cluster access updated"
+
+      - name: Create EKS Access Entry
+        continue-on-error: true
+        run: |
+          ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
+          if aws eks describe-access-entry \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --region ${{ inputs.region }} 2>/dev/null; then
+            echo "✅ Access entry exists"
+          else
+            aws eks create-access-entry \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --principal-arn "$ROLE_ARN" \
+              --type STANDARD \
+              --region ${{ inputs.region }}
+            echo "✅ Access entry created"
+          fi
+          aws eks associate-access-policy \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+            --access-scope type=cluster \
+            --region ${{ inputs.region }} 2>/dev/null || true
+          echo "✅ Cluster access granted"
+
+      - name: Determine S3 Bucket Name
+        id: bucket_name
+        run: |
+          if [ -n "${{ inputs.s3_bucket_name }}" ]; then
+            BUCKET_NAME="${{ inputs.s3_bucket_name }}"
+            echo "Using provided bucket name: $BUCKET_NAME"
+          else
+            BUCKET_NAME="terraform-state-${{ steps.account.outputs.account_id }}"
+            echo "Using auto-generated bucket name: $BUCKET_NAME"
+          fi
+          
+          echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
+
+      - name: Check if S3 Bucket Exists
+        id: check_bucket
+        run: |
+          BUCKET_NAME="${{ steps.bucket_name.outputs.bucket_name }}"
+          
+          if aws s3api head-bucket --bucket "$BUCKET_NAME" 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "✅ S3 bucket exists: $BUCKET_NAME"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "⚠️ S3 bucket does not exist: $BUCKET_NAME"
+          fi
+
+      - name: Create S3 Bucket for Terraform State
+        if: steps.check_bucket.outputs.exists == 'false'
+        run: |
+          BUCKET_NAME="${{ steps.bucket_name.outputs.bucket_name }}"
+          REGION="${{ inputs.region }}"
+          
+          echo "Creating S3 bucket: $BUCKET_NAME"
+          
+          if [ "$REGION" = "us-east-1" ]; then
+            aws s3api create-bucket --bucket "$BUCKET_NAME" --region "$REGION"
+          else
+            aws s3api create-bucket --bucket "$BUCKET_NAME" --region "$REGION" \
+              --create-bucket-configuration LocationConstraint="$REGION"
+          fi
+          
+          aws s3api put-bucket-versioning --bucket "$BUCKET_NAME" \
+            --versioning-configuration Status=Enabled
+          
+          aws s3api put-bucket-encryption --bucket "$BUCKET_NAME" \
+            --server-side-encryption-configuration '{
+              "Rules": [{
+                "ApplyServerSideEncryptionByDefault": {
+                  "SSEAlgorithm": "AES256"
+                }
+              }]
+            }'
+          
+          aws s3api put-public-access-block --bucket "$BUCKET_NAME" \
+            --public-access-block-configuration \
+            "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+          
+          echo "✅ S3 bucket created and configured: $BUCKET_NAME"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/mysql/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          echo "✅ Terraform initialized"
+
+      - name: Configure kubectl
+        if: inputs.action == 'deploy'
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "✅ Cluster connected"
+
+      - name: Create Namespace if Not Exists
+        if: inputs.action == 'deploy'
+        run: |
+          if kubectl get namespace nodejs 2>/dev/null; then
+            echo "Namespace 'nodejs' already exists, checking labels..."
+            
+            HAS_HELM_LABEL=$(kubectl get namespace nodejs -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || echo "")
+            
+            if [ "$HAS_HELM_LABEL" != "Helm" ]; then
+              echo "Adding Helm labels and annotations to existing namespace..."
+              kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm --overwrite
+              kubectl annotate namespace nodejs meta.helm.sh/release-name=mysql --overwrite
+              kubectl annotate namespace nodejs meta.helm.sh/release-namespace=nodejs --overwrite
+              echo "✅ Namespace updated with Helm metadata"
+            else
+              echo "✅ Namespace already has Helm labels"
+            fi
+          else
+            echo "Creating namespace with Helm labels..."
+            kubectl create namespace nodejs
+            kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm
+            kubectl annotate namespace nodejs meta.helm.sh/release-name=mysql
+            kubectl annotate namespace nodejs meta.helm.sh/release-namespace=nodejs
+            echo "✅ Namespace 'nodejs' created with Helm metadata"
+          fi
+
+      - name: Install Helm
+        if: inputs.action == 'deploy'
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.13.0'
+
+      - name: Check and Clean Failed Helm Releases
+        if: inputs.action == 'deploy'
+        continue-on-error: true
+        run: |
+          echo "Checking for existing or failed Helm releases..."
+          
+          if helm list -n nodejs -a | grep -q "^mysql"; then
+            RELEASE_STATUS=$(helm list -n nodejs -a -o json | jq -r '.[] | select(.name=="mysql") | .status')
+            echo "Found existing release 'mysql' with status: $RELEASE_STATUS"
+            
+            if [ "$RELEASE_STATUS" = "failed" ] || [ "$RELEASE_STATUS" = "pending-install" ] || [ "$RELEASE_STATUS" = "pending-upgrade" ]; then
+              echo "⚠️ Release is in a failed/pending state, cleaning up..."
+              helm uninstall mysql -n nodejs --wait || true
+              echo "✅ Failed release cleaned up"
+            else
+              echo "✅ Release is in good state: $RELEASE_STATUS"
+            fi
+          else
+            echo "✅ No existing release found"
+          fi
+
+      - name: Terraform Plan
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform plan \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=mysql" \
+            -var="chart_path=../../Kubernetes-Helm/mysql" \
+            -var="namespace=nodejs" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=" \
+            -var="replicas=${{ env.REPLICAS }}" \
+            -var="image_repository=mysql" \
+            -var="image_tag=${{ env.MYSQL_IMAGE_TAG }}" \
+            -var="container_port=${{ env.MYSQL_PORT }}" \
+            -var="service_name=mysql-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=${{ env.MYSQL_PORT }}" \
+            -var="service_target_port=${{ env.MYSQL_PORT }}" \
+            -var="ingress_name=unused" \
+            -var="ingress_class=unused" \
+            -var="ingress_path=unused" \
+            -var="configmap_name=mysql-config" \
+            -var="secret_name=mysql-secret" \
+            -var="app_port=${{ env.MYSQL_PORT }}" \
+            -var="database_name=${{ inputs.mysql_database }}" \
+            -var="database_host=unused" \
+            -var="database_port=${{ env.MYSQL_PORT }}" \
+            -var="database_user=${{ inputs.mysql_user }}" \
+            -var="database_password=${{ inputs.mysql_password }}" \
+            -var="mysql_root_password=${{ inputs.mysql_root_password }}" \
+            -out=tfplan
+          echo "✅ Terraform plan created"
+
+      - name: Terraform Apply
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform apply -auto-approve tfplan
+          echo "✅ Terraform applied successfully"
+
+      - name: Get Deployment Info
+        if: inputs.action == 'deploy'
+        id: deployment_info
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          RELEASE_NAME=$(terraform output -raw release_name)
+          RELEASE_NAMESPACE=$(terraform output -raw release_namespace)
+          RELEASE_STATUS=$(terraform output -raw release_status)
+          RELEASE_VERSION=$(terraform output -raw release_version)
+          
+          echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+          echo "release_namespace=$RELEASE_NAMESPACE" >> $GITHUB_OUTPUT
+          echo "release_status=$RELEASE_STATUS" >> $GITHUB_OUTPUT
+          echo "release_version=$RELEASE_VERSION" >> $GITHUB_OUTPUT
+          
+          echo "✅ Helm Release: $RELEASE_NAME"
+          echo "   Namespace: $RELEASE_NAMESPACE"
+          echo "   Status: $RELEASE_STATUS"
+          echo "   Version: $RELEASE_VERSION"
+
+      - name: Verify Deployment
+        if: inputs.action == 'deploy'
+        run: |
+          echo "=========================================="
+          echo "Deployment Verification"
+          echo "=========================================="
+          echo ""
+          
+          echo "Pods:"
+          kubectl get pods -n nodejs -l app=mysql
+          echo ""
+          
+          echo "Services:"
+          kubectl get svc -n nodejs -l app=mysql
+          echo ""
+          
+          echo "StatefulSets:"
+          kubectl get statefulsets -n nodejs -l app=mysql
+          echo ""
+          
+          echo "PersistentVolumeClaims:"
+          kubectl get pvc -n nodejs
+          echo ""
+
+      - name: Wait for StatefulSet Rollout
+        if: inputs.action == 'deploy'
+        run: |
+          echo "Waiting for StatefulSet to be ready..."
+          kubectl rollout status statefulset/mysql -n nodejs --timeout=5m
+          echo "✅ StatefulSet is ready"
+
+      - name: Test MySQL Connection
+        if: inputs.action == 'deploy'
+        continue-on-error: true
+        run: |
+          echo "Testing MySQL connection..."
+          kubectl run mysql-client --image=mysql:8.0 --rm -it --restart=Never -n nodejs -- \
+            mysql -h mysql-service.nodejs.svc.cluster.local -u ${{ inputs.mysql_user }} -p${{ inputs.mysql_password }} -e "SELECT 1;" || \
+            echo "⚠️ MySQL connection test skipped (requires interactive terminal)"
+
+      - name: Configure kubectl for Destroy
+        if: inputs.action == 'destroy'
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "✅ Cluster connected"
+
+      - name: Install Helm for Destroy
+        if: inputs.action == 'destroy'
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.13.0'
+
+      - name: Check Helm Release Before Destroy
+        if: inputs.action == 'destroy'
+        id: check_release
+        continue-on-error: true
+        run: |
+          if helm list -n nodejs -a | grep -q "^mysql"; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "✅ Helm release 'mysql' found"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Helm release 'mysql' not found"
+          fi
+
+      - name: Manual Cleanup if Release Not in State
+        if: inputs.action == 'destroy' && steps.check_release.outputs.exists == 'true'
+        continue-on-error: true
+        run: |
+          echo "Attempting manual cleanup of Helm release..."
+          helm uninstall mysql -n nodejs --wait --timeout 5m || true
+          echo "✅ Manual cleanup completed"
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        run: |
+          terraform destroy -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=mysql" \
+            -var="chart_path=../../Kubernetes-Helm/mysql" \
+            -var="namespace=nodejs" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=" \
+            -var="replicas=${{ env.REPLICAS }}" \
+            -var="image_repository=mysql" \
+            -var="image_tag=${{ env.MYSQL_IMAGE_TAG }}" \
+            -var="container_port=${{ env.MYSQL_PORT }}" \
+            -var="service_name=mysql-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=${{ env.MYSQL_PORT }}" \
+            -var="service_target_port=${{ env.MYSQL_PORT }}" \
+            -var="ingress_name=unused" \
+            -var="ingress_class=unused" \
+            -var="ingress_path=unused" \
+            -var="configmap_name=mysql-config" \
+            -var="secret_name=mysql-secret" \
+            -var="app_port=${{ env.MYSQL_PORT }}" \
+            -var="database_name=${{ inputs.mysql_database }}" \
+            -var="database_host=unused" \
+            -var="database_port=${{ env.MYSQL_PORT }}" \
+            -var="database_user=${{ inputs.mysql_user }}" \
+            -var="database_password=${{ inputs.mysql_password }}" \
+            -var="mysql_root_password=${{ inputs.mysql_root_password }}"
+          echo "✅ Terraform destroyed successfully"
+
+      - name: Clean Terraform State on Destroy Error
+        if: inputs.action == 'destroy' && failure()
+        working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        run: |
+          echo "⚠️ Terraform destroy failed, attempting to remove from state..."
+          terraform state rm module.app_helm.helm_release.app 2>/dev/null || true
+          echo "✅ State cleaned up"
+
+      - name: Clean Up PersistentVolumeClaims
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          echo "Checking for orphaned PersistentVolumeClaims..."
+          kubectl delete pvc -n nodejs -l app=mysql --ignore-not-found=true
+          echo "✅ PVCs cleaned up"
+
+      - name: Deployment Summary
+        if: inputs.action == 'deploy'
+        run: |
+          echo "### MySQL Deployed with Helm! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Namespace:** \`nodejs\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Release:** \`${{ steps.deployment_info.outputs.release_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** \`${{ steps.deployment_info.outputs.release_version }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Status:** \`${{ steps.deployment_info.outputs.release_status }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Image:** \`mysql:${{ env.MYSQL_IMAGE_TAG }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Database:** \`${{ inputs.mysql_database }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### 🔒 Internal Access Only" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "MySQL is accessible only within the cluster at:" >> $GITHUB_STEP_SUMMARY
+          echo "**Service:** \`mysql-service.nodejs.svc.cluster.local:3306\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Connection Details:**" >> $GITHUB_STEP_SUMMARY
+          echo "- Host: \`mysql-service.nodejs.svc.cluster.local\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Port: \`3306\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Database: \`${{ inputs.mysql_database }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- User: \`${{ inputs.mysql_user }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Useful Commands" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "# View Helm release" >> $GITHUB_STEP_SUMMARY
+          echo "helm list -n nodejs" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View pods" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get pods -n nodejs -l app=mysql" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View StatefulSet" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get statefulset -n nodejs mysql" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View PersistentVolumeClaims" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get pvc -n nodejs" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View logs" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl logs -n nodejs -l app=mysql --tail=50 -f" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# Connect to MySQL (from within cluster)" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl run mysql-client --image=mysql:8.0 --rm -it --restart=Never -n nodejs -- \\" >> $GITHUB_STEP_SUMMARY
+          echo "  mysql -h mysql-service.nodejs.svc.cluster.local -u ${{ inputs.mysql_user }} -p" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore Original CIDRs
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f /tmp/original_cidrs.json ]; then
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            echo "Restoring original CIDRs..."
+            
+            OUTPUT=$(aws eks update-cluster-config \
+              --name ${{ inputs.cluster_name }} \
+              --region ${{ inputs.region }} \
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1) || true
+            
+            if echo "$OUTPUT" | grep -q "already at the desired configuration"; then
+              echo "✅ CIDRs already correct"
+            elif echo "$OUTPUT" | grep -q "update"; then
+              aws eks wait cluster-active \
+                --name ${{ inputs.cluster_name }} \
+                --region ${{ inputs.region }} 2>/dev/null || true
+              echo "✅ CIDRs restored"
+            else
+              echo "✅ CIDRs update completed"
+            fi
+          fi
+
+      - name: Destroy Summary
+        if: inputs.action == 'destroy'
+        run: |
+          echo "### MySQL Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All MySQL resources have been removed from the cluster." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "⚠️ **Note:** PersistentVolumes may still exist in AWS EBS." >> $GITHUB_STEP_SUMMARY
+          echo "Check and manually delete them if needed to avoid charges." >> $GITHUB_STEP_SUMMARY

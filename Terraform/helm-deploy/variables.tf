@@ -164,6 +164,13 @@ variable "database_password" {
   sensitive   = true
 }
 
+variable "mysql_root_password" {
+  description = "MySQL root password (for mysql deployment only)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 # Helm operation variables
 variable "wait" {
   description = "Wait for resources to be ready"
