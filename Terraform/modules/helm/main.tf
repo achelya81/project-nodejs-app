@@ -29,8 +29,12 @@ resource "helm_release" "app" {
     }
   }
 
-  wait          = var.wait
-  timeout       = var.timeout
-  force_update  = var.force_update
-  recreate_pods = var.recreate_pods
+  wait             = var.wait
+  timeout          = var.timeout
+  force_update     = var.force_update
+  recreate_pods    = var.recreate_pods
+  cleanup_on_fail  = true
+  atomic           = false
+  replace          = false
+  max_history      = 10
 }

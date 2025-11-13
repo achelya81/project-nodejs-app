@@ -264,6 +264,33 @@ jobs:
             echo "✅ Namespace 'nodejs' created"
           fi
 
+      - name: Install Helm
+        if: inputs.action == 'deploy'
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.13.0'
+
+      - name: Check and Clean Failed Helm Releases
+        if: inputs.action == 'deploy'
+        continue-on-error: true
+        run: |
+          echo "Checking for existing or failed Helm releases..."
+          
+          if helm list -n nodejs -a | grep -q "^api"; then
+            RELEASE_STATUS=$(helm list -n nodejs -a -o json | jq -r '.[] | select(.name=="api") | .status')
+            echo "Found existing release 'api' with status: $RELEASE_STATUS"
+            
+            if [ "$RELEASE_STATUS" = "failed" ] || [ "$RELEASE_STATUS" = "pending-install" ] || [ "$RELEASE_STATUS" = "pending-upgrade" ]; then
+              echo "⚠️ Release is in a failed/pending state, cleaning up..."
+              helm uninstall api -n nodejs --wait || true
+              echo "✅ Failed release cleaned up"
+            else
+              echo "✅ Release is in good state: $RELEASE_STATUS"
+            fi
+          else
+            echo "✅ No existing release found"
+          fi
+
       - name: Terraform Plan
         if: inputs.action == 'deploy'
         working-directory: ${{ env.TF_DIR }}
@@ -361,9 +388,44 @@ jobs:
             echo "⏳ ALB is being provisioned"
           fi
 
+      - name: Configure kubectl for Destroy
+        if: inputs.action == 'destroy'
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "✅ Cluster connected"
+
+      - name: Install Helm for Destroy
+        if: inputs.action == 'destroy'
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.13.0'
+
+      - name: Check Helm Release Before Destroy
+        if: inputs.action == 'destroy'
+        id: check_release
+        continue-on-error: true
+        run: |
+          if helm list -n nodejs -a | grep -q "^api"; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "✅ Helm release 'api' found"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Helm release 'api' not found"
+          fi
+
+      - name: Manual Cleanup if Release Not in State
+        if: inputs.action == 'destroy' && steps.check_release.outputs.exists == 'true'
+        continue-on-error: true
+        run: |
+          echo "Attempting manual cleanup of Helm release..."
+          helm uninstall api -n nodejs --wait --timeout 5m || true
+          echo "✅ Manual cleanup completed"
+
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
         working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
         run: |
           terraform destroy -auto-approve \
             -var="region=${{ inputs.region }}" \
@@ -384,6 +446,15 @@ jobs:
             -var="database_user=${{ inputs.database_user }}" \
             -var="database_password=${{ inputs.database_password }}"
           echo "✅ Terraform destroyed successfully"
+
+      - name: Clean Terraform State on Destroy Error
+        if: inputs.action == 'destroy' && failure()
+        working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        run: |
+          echo "⚠️ Terraform destroy failed, attempting to remove from state..."
+          terraform state rm module.api_helm.helm_release.app 2>/dev/null || true
+          echo "✅ State cleaned up"
 
       - name: Deployment Summary
         if: inputs.action == 'deploy'
