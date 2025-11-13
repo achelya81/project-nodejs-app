@@ -8,9 +8,9 @@ terraform {
 }
 
 resource "helm_release" "app" {
-  name       = var.release_name
-  chart      = var.chart_path
-  namespace  = var.namespace
+  name             = var.release_name
+  chart            = var.chart_path
+  namespace        = var.namespace
   create_namespace = var.create_namespace
 
   dynamic "set" {
@@ -25,7 +25,7 @@ resource "helm_release" "app" {
     for_each = var.sensitive_values
     content {
       name  = set_sensitive.key
-      value = set_sensitive.value
+      value = tostring(set_sensitive.value)
     }
   }
 
