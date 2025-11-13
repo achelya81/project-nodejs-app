@@ -32,31 +32,7 @@ on:
         required: true
         type: string
         default: "my-eks-cluster"
-      environment:
-        description: "Environment"
-        required: true
-        type: choice
-        options:
-          - dev
-          - staging
-          - prod
-        default: dev
-      image_tag:
-        description: "Docker image tag"
-        required: true
-        type: string
-        default: "latest"
-      replicas:
-        description: "Number of replicas"
-        required: true
-        type: number
-        default: 2
       # ConfigMap inputs
-      app_port:
-        description: "Application port"
-        required: true
-        type: number
-        default: 3000
       database_name:
         description: "Database name"
         required: true
@@ -87,12 +63,16 @@ on:
 env:
   TF_DIR: './Terraform/helm-deploy'
   HELM_CHART_PATH: '../../Kubernetes-Helm/api'
+  ENVIRONMENT: 'dev'
+  IMAGE_TAG: 'latest'
+  REPLICAS: '2'
+  APP_PORT: '3000'
 
 jobs:
   deploy-api:
     name: Deploy API with Helm
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: dev
     permissions:
       id-token: write
       contents: read
@@ -200,7 +180,7 @@ jobs:
         run: |
           terraform init \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/api/${{ inputs.environment }}/terraform.tfstate" \
+            -backend-config="key=helm-deploy/api/${{ env.ENVIRONMENT }}/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
 
@@ -218,11 +198,11 @@ jobs:
             -var="release_name=api" \
             -var="chart_path=${{ env.HELM_CHART_PATH }}" \
             -var="namespace=nodejs" \
-            -var="environment=${{ inputs.environment }}" \
-            -var="replicas=${{ inputs.replicas }}" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="replicas=${{ env.REPLICAS }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
-            -var="image_tag=${{ inputs.image_tag }}" \
-            -var="app_port=${{ inputs.app_port }}" \
+            -var="image_tag=${{ env.IMAGE_TAG }}" \
+            -var="app_port=${{ env.APP_PORT }}" \
             -var="database_name=${{ inputs.database_name }}" \
             -var="database_host=${{ inputs.database_host }}" \
             -var="database_port=${{ inputs.database_port }}" \
@@ -316,11 +296,11 @@ jobs:
             -var="release_name=api" \
             -var="chart_path=${{ env.HELM_CHART_PATH }}" \
             -var="namespace=nodejs" \
-            -var="environment=${{ inputs.environment }}" \
-            -var="replicas=${{ inputs.replicas }}" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="replicas=${{ env.REPLICAS }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
-            -var="image_tag=${{ inputs.image_tag }}" \
-            -var="app_port=${{ inputs.app_port }}" \
+            -var="image_tag=${{ env.IMAGE_TAG }}" \
+            -var="app_port=${{ env.APP_PORT }}" \
             -var="database_name=${{ inputs.database_name }}" \
             -var="database_host=${{ inputs.database_host }}" \
             -var="database_port=${{ inputs.database_port }}" \
@@ -335,13 +315,13 @@ jobs:
           echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Namespace:** \`nodejs\`" >> $GITHUB_STEP_SUMMARY
           echo "**Release:** \`${{ steps.deployment_info.outputs.release_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Version:** \`${{ steps.deployment_info.outputs.release_version }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Status:** \`${{ steps.deployment_info.outputs.release_status }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Image:** \`${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api:${{ inputs.image_tag }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Replicas:** ${{ inputs.replicas }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Image:** \`${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api:${{ env.IMAGE_TAG }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Replicas:** ${{ env.REPLICAS }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
           ALB_URL="${{ steps.ingress_url.outputs.alb_url }}"
@@ -387,6 +367,6 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All API resources have been removed from the cluster." >> $GITHUB_STEP_SUMMARY
