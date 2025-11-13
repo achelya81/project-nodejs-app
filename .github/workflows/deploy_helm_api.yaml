@@ -247,6 +247,23 @@ jobs:
             -backend-config="encrypt=true"
           echo "✅ Terraform initialized"
 
+      - name: Configure kubectl
+        if: inputs.action == 'deploy'
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "✅ Cluster connected"
+
+      - name: Create Namespace if Not Exists
+        if: inputs.action == 'deploy'
+        run: |
+          if kubectl get namespace nodejs 2>/dev/null; then
+            echo "✅ Namespace 'nodejs' already exists"
+          else
+            kubectl create namespace nodejs
+            echo "✅ Namespace 'nodejs' created"
+          fi
+
       - name: Terraform Plan
         if: inputs.action == 'deploy'
         working-directory: ${{ env.TF_DIR }}
@@ -257,6 +274,7 @@ jobs:
             -var="release_name=api" \
             -var="chart_path=../../Kubernetes-Helm/api" \
             -var="namespace=nodejs" \
+            -var="create_namespace=false" \
             -var="environment=${{ env.ENVIRONMENT }}" \
             -var="replicas=${{ env.REPLICAS }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
@@ -297,13 +315,6 @@ jobs:
           echo "   Namespace: $RELEASE_NAMESPACE"
           echo "   Status: $RELEASE_STATUS"
           echo "   Version: $RELEASE_VERSION"
-
-      - name: Configure kubectl
-        if: inputs.action == 'deploy'
-        run: |
-          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
-          kubectl cluster-info
-          echo "✅ Cluster connected"
 
       - name: Verify Deployment
         if: inputs.action == 'deploy'
@@ -360,6 +371,7 @@ jobs:
             -var="release_name=api" \
             -var="chart_path=../../Kubernetes-Helm/api" \
             -var="namespace=nodejs" \
+            -var="create_namespace=false" \
             -var="environment=${{ env.ENVIRONMENT }}" \
             -var="replicas=${{ env.REPLICAS }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
