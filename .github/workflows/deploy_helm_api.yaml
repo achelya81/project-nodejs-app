@@ -305,7 +305,6 @@ jobs:
           # Set Helm values
           helm upgrade api ${{ env.HELM_CHART_PATH }} \
             --install \
-            --create-namespace \
             --namespace nodejs \
             --set environment=${{ env.ENVIRONMENT }} \
             --set namespace.name=nodejs \
