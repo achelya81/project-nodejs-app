@@ -360,7 +360,7 @@ jobs:
         run: |
           aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
           
-          if helm list -n nodejs | grep -q "api"; then
+          if helm status api -n nodejs >/dev/null 2>&1; then
             helm uninstall api -n nodejs --wait
             echo "✅ Helm chart uninstalled"
           else
