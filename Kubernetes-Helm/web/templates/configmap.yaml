@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.configmap.name }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: {{ .Chart.Name }}
+    environment: {{ .Values.environment }}
+data:
+  PORT: "{{ .Values.configmap.data.port }}"
+  API_HOST: "{{ .Values.configmap.data.apiHost }}"

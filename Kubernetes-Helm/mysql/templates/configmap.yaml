@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.configmap.name }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: {{ .Chart.Name }}
+    environment: {{ .Values.environment }}
+data:
+  MYSQL_DATABASE: "{{ .Values.configmap.data.database }}"

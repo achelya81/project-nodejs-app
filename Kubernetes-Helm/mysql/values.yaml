@@ -1,0 +1,35 @@
+environment: dev
+
+namespace:
+  name: nodejs
+
+statefulset:
+  name: mysql
+  replicas: 1
+  image:
+    repository: mysql
+    tag: "8.0"
+  containerPort: 3306
+
+service:
+  name: mysql-service
+  type: ClusterIP
+  port: 3306
+  targetPort: 3306
+
+configmap:
+  name: mysql-config
+  data:
+    database: "myapp"
+
+secret:
+  name: mysql-secret
+  data:
+    rootPassword: "rootpassword"
+    user: "appuser"
+    password: "apppassword"
+
+persistence:
+  enabled: true
+  storageClass: "gp2"
+  size: "10Gi"

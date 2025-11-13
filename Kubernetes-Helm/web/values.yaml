@@ -1,0 +1,33 @@
+environment: dev
+
+namespace:
+  name: nodejs
+
+deployment:
+  name: web
+  replicas: 2
+  image: 
+    repository: 841740285950.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web
+    tag: "latest"
+  containerPort: 3000
+
+service:
+  name: web-service
+  type: ClusterIP
+  port: 80
+  targetPort: 3000
+
+ingress:
+  name: web-ingress
+  className: alb
+  path: /
+
+configmap:
+  name: web-config
+  data:
+    port: "3000"
+    apiHost: "http://api-service.nodejs.svc.cluster.local"
+
+secret:
+  name: web-secret
+  data: {}
