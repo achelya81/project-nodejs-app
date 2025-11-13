@@ -242,6 +242,16 @@ jobs:
           kubectl cluster-info
           echo "✅ Cluster connected"
 
+      - name: Create Namespace if Not Exists
+        if: inputs.action == 'deploy'
+        run: |
+          if kubectl get namespace nodejs 2>/dev/null; then
+            echo "✅ Namespace exists"
+          else
+            kubectl create namespace nodejs
+            echo "✅ Namespace created"
+          fi
+
       - name: Deploy Helm Chart
         if: inputs.action == 'deploy'
         id: helm_deploy
@@ -413,26 +423,22 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          CLUSTER_NAME="${{ inputs.cluster_name }}"
-          
           if [ -f /tmp/original_cidrs.json ]; then
             ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            echo "Restoring original CIDRs..."
             
-            echo "Restoring original public access CIDRs..."
-            echo "Original CIDRs: $ORIGINAL_CIDRS"
-            
-            # Update cluster configuration back to original
-            aws eks update-cluster-config \
-              --name "$CLUSTER_NAME" \
+            if aws eks update-cluster-config \
+              --name ${{ inputs.cluster_name }} \
               --region ${{ inputs.region }} \
-              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS"
-            
-            echo "Waiting for cluster update to complete..."
-            aws eks wait cluster-active \
-              --name "$CLUSTER_NAME" \
-              --region ${{ inputs.region }} || true
-            
-            echo "✅ Original CIDRs restored (runner IP removed)"
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 | grep -q "already at the desired configuration"; then
+              echo "✅ CIDRs already correct"
+            else
+              aws eks wait cluster-active \
+                --name ${{ inputs.cluster_name }} \
+                --region ${{ inputs.region }} 2>/dev/null || true
+              echo "✅ CIDRs restored"
+            fi
+          fi
           else
             echo "⚠️ No original CIDRs file found, skipping restoration"
           fi
