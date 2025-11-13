@@ -62,7 +62,7 @@ on:
 
 env:
   TF_DIR: './Terraform/helm-deploy'
-  HELM_CHART_PATH: '../../Kubernetes-Helm/api'
+  HELM_CHART_PATH: './Kubernetes-Helm/api'
   ENVIRONMENT: 'dev'
   IMAGE_TAG: 'latest'
   REPLICAS: '2'
@@ -292,6 +292,15 @@ jobs:
           echo "=========================================="
           echo "Deploying API with Helm"
           echo "=========================================="
+          
+          # Verify chart path exists
+          if [ ! -d "${{ env.HELM_CHART_PATH }}" ]; then
+            echo "❌ Chart path not found: ${{ env.HELM_CHART_PATH }}"
+            ls -la Kubernetes-Helm/
+            exit 1
+          fi
+          
+          echo "✅ Chart path found: ${{ env.HELM_CHART_PATH }}"
           
           # Set Helm values
           helm upgrade api ${{ env.HELM_CHART_PATH }} \
