@@ -110,10 +110,15 @@ jobs:
             --name "$CLUSTER_NAME" \
             --region ${{ inputs.region }} \
             --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
-            --output json)
+            --output json | jq -c .)
           
           echo "Current CIDRs: $CURRENT_CIDRS"
-          echo "cidrs=$CURRENT_CIDRS" >> $GITHUB_OUTPUT
+          
+          # Save to file instead of output (to handle multiline JSON)
+          echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
+          
+          # Also set a flag that we have CIDRs to restore
+          echo "has_cidrs=true" >> $GITHUB_OUTPUT
 
       - name: Temporarily Open Cluster Access
         run: |
@@ -443,13 +448,14 @@ jobs:
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Restore Cluster Access CIDRs
-        if: always()
+        if: always() && steps.save_cidrs.outputs.has_cidrs == 'true'
         continue-on-error: true
         run: |
           CLUSTER_NAME="${{ inputs.cluster_name }}"
-          ORIGINAL_CIDRS='${{ steps.save_cidrs.outputs.cidrs }}'
           
-          if [ -n "$ORIGINAL_CIDRS" ] && [ "$ORIGINAL_CIDRS" != "null" ]; then
+          if [ -f /tmp/original_cidrs.json ]; then
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            
             echo "Restoring original public access CIDRs..."
             echo "Original CIDRs: $ORIGINAL_CIDRS"
             
@@ -460,7 +466,7 @@ jobs:
             
             echo "✅ Cluster access CIDRs restored"
           else
-            echo "⚠️ No original CIDRs to restore"
+            echo "⚠️ No original CIDRs file found"
           fi
 
       - name: Destroy Summary
