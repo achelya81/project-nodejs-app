@@ -168,13 +168,6 @@ jobs:
             --region ${{ inputs.region }} 2>/dev/null || true
           echo "✅ Cluster access granted"
 
-      - name: Get AWS Account ID
-        id: account
-        run: |
-          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
-          echo "AWS Account ID: $ACCOUNT_ID"
-
       - name: Determine S3 Bucket Name
         id: bucket_name
         run: |
