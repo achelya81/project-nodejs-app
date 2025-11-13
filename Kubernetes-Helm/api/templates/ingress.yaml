@@ -5,6 +5,7 @@ metadata:
   namespace: {{ .Values.namespace.name }}
   labels:
     app: {{ .Chart.Name }}
+    environment: {{ .Values.environment }}
   annotations:
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/group.name: nodejs-app
