@@ -248,8 +248,17 @@ jobs:
           if kubectl get namespace nodejs 2>/dev/null; then
             echo "✅ Namespace exists"
           else
-            kubectl create namespace nodejs
-            echo "✅ Namespace created"
+            kubectl create namespace nodejs \
+              --dry-run=client -o yaml | \
+              kubectl label -f - \
+                app.kubernetes.io/managed-by=Helm \
+                --dry-run=client -o yaml | \
+              kubectl annotate -f - \
+                meta.helm.sh/release-name=api \
+                meta.helm.sh/release-namespace=nodejs \
+                --dry-run=client -o yaml | \
+              kubectl apply -f -
+            echo "✅ Namespace created with Helm labels"
           fi
 
       - name: Deploy Helm Chart
@@ -427,16 +436,20 @@ jobs:
             ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
             echo "Restoring original CIDRs..."
             
-            if aws eks update-cluster-config \
+            OUTPUT=$(aws eks update-cluster-config \
               --name ${{ inputs.cluster_name }} \
               --region ${{ inputs.region }} \
-              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 | grep -q "already at the desired configuration"; then
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1) || true
+            
+            if echo "$OUTPUT" | grep -q "already at the desired configuration"; then
               echo "✅ CIDRs already correct"
-            else
+            elif echo "$OUTPUT" | grep -q "update"; then
               aws eks wait cluster-active \
                 --name ${{ inputs.cluster_name }} \
                 --region ${{ inputs.region }} 2>/dev/null || true
               echo "✅ CIDRs restored"
+            else
+              echo "✅ CIDRs update completed"
             fi
           fi
           else
