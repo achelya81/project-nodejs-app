@@ -358,17 +358,14 @@ jobs:
       - name: Uninstall Helm Chart
         if: inputs.action == 'destroy'
         run: |
-          echo "=========================================="
-          echo "Uninstalling API Helm Chart"
-          echo "=========================================="
-          
-          # Configure kubectl
           aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
           
-          # Uninstall Helm release
-          helm uninstall api -n nodejs --wait
-          
-          echo "✅ Helm chart uninstalled successfully"
+          if helm list -n nodejs | grep -q "api"; then
+            helm uninstall api -n nodejs --wait
+            echo "✅ Helm chart uninstalled"
+          else
+            echo "✅ Helm chart not found (already uninstalled)"
+          fi
 
       - name: Deployment Summary
         if: inputs.action == 'deploy'
