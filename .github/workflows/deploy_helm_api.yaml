@@ -105,6 +105,58 @@ jobs:
           echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
           echo "AWS Account ID: $ACCOUNT_ID"
 
+      - name: Check if S3 Bucket Exists
+        id: check_bucket
+        run: |
+          BUCKET_NAME="terraform-state-${{ steps.account.outputs.account_id }}"
+          
+          if aws s3api head-bucket --bucket "$BUCKET_NAME" 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "✅ S3 bucket exists: $BUCKET_NAME"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "⚠️ S3 bucket does not exist: $BUCKET_NAME"
+          fi
+          
+          echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
+
+      - name: Create S3 Bucket for Terraform State
+        if: steps.check_bucket.outputs.exists == 'false'
+        run: |
+          BUCKET_NAME="${{ steps.check_bucket.outputs.bucket_name }}"
+          REGION="${{ inputs.region }}"
+          
+          echo "Creating S3 bucket: $BUCKET_NAME"
+          
+          # Create bucket
+          if [ "$REGION" = "us-east-1" ]; then
+            aws s3api create-bucket --bucket "$BUCKET_NAME" --region "$REGION"
+          else
+            aws s3api create-bucket --bucket "$BUCKET_NAME" --region "$REGION" \
+              --create-bucket-configuration LocationConstraint="$REGION"
+          fi
+          
+          # Enable versioning
+          aws s3api put-bucket-versioning --bucket "$BUCKET_NAME" \
+            --versioning-configuration Status=Enabled
+          
+          # Enable encryption
+          aws s3api put-bucket-encryption --bucket "$BUCKET_NAME" \
+            --server-side-encryption-configuration '{
+              "Rules": [{
+                "ApplyServerSideEncryptionByDefault": {
+                  "SSEAlgorithm": "AES256"
+                }
+              }]
+            }'
+          
+          # Block public access
+          aws s3api put-public-access-block --bucket "$BUCKET_NAME" \
+            --public-access-block-configuration \
+            "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+          
+          echo "✅ S3 bucket created and configured: $BUCKET_NAME"
+
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -114,7 +166,7 @@ jobs:
         working-directory: ${{ env.TF_DIR }}
         run: |
           terraform init \
-            -backend-config="bucket=terraform-state-${{ steps.account.outputs.account_id }}" \
+            -backend-config="bucket=${{ steps.check_bucket.outputs.bucket_name }}" \
             -backend-config="key=helm-deploy/api/${{ inputs.environment }}/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
