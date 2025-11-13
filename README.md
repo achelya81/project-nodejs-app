@@ -1,3 +1,7 @@
+# Connect to EKS
+✅ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
+
+
 ## Notes
 - When you deploy cluster - you pay for 1 hour usage, regardless on how many minutes cluster was running.
 - Delete 'echos' from workflows
@@ -8,13 +12,7 @@ change bind-adress: 0.0.0.0
 restart mysql server 
 
 
-### Connect to EKS
-aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
-
-
 ##  Documentation
-- aws eks --region us-east-1 update-kubeconfig --name my-eks-cluster
-
 - give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
 - Install DOcker runtime (possible temporary step, only needed for image createion)
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
