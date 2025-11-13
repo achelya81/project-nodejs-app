@@ -9,11 +9,11 @@ spec:
   replicas: {{ .Values.deployment.replicas }}
   selector:
     matchLabels:
-      app: nginx
+      app: api
   template:
     metadata:
       labels:
-        app: nginx
+        app: api
     spec:
       containers:
       - name: {{ .Chart.Name}}

@@ -3,5 +3,5 @@ kind: Namespace
 metadata:
   name: nodejs-nyan-app
   labels:
-    name: nodejs-nyan-app
+    name: {{ .Values.namespace.name }}
     environment: dev
