@@ -88,15 +88,22 @@ jobs:
           role-session-name: GitHubActions-HelmDeploy-${{ github.run_id }}
           aws-region: ${{ inputs.region }}
 
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "✅ AWS Account: $ACCOUNT_ID"
+
       - name: Verify EKS Cluster Exists
         id: check_cluster
         run: |
           if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
-            echo "✅ EKS cluster '${{ inputs.cluster_name }}' found"
+            echo "✅ EKS cluster found"
           else
             echo "exists=false" >> $GITHUB_OUTPUT
-            echo "❌ ERROR: EKS cluster '${{ inputs.cluster_name }}' does not exist!"
+            echo "❌ EKS cluster not found"
             exit 1
           fi
 
@@ -104,98 +111,62 @@ jobs:
         id: runner_ip
         run: |
           RUNNER_IP=$(curl -s https://api.ipify.org)
-          
-          # Validate IPv4 format
           if [[ $RUNNER_IP =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
-            echo "✅ Valid IPv4 address: $RUNNER_IP"
             echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+            echo "✅ Runner IP: $RUNNER_IP"
           else
-            echo "❌ Invalid IP address format: $RUNNER_IP"
+            echo "❌ Invalid IP format"
             exit 1
           fi
 
       - name: Save Original CIDRs
         id: save_cidrs
         run: |
-          CLUSTER_NAME="${{ inputs.cluster_name }}"
-          
-          echo "Saving current public access CIDRs..."
           CURRENT_CIDRS=$(aws eks describe-cluster \
-            --name "$CLUSTER_NAME" \
+            --name ${{ inputs.cluster_name }} \
             --region ${{ inputs.region }} \
             --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
             --output json | jq -c .)
-          
-          echo "Original CIDRs: $CURRENT_CIDRS"
-          
-          # Save to file
           echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
           echo "✅ Original CIDRs saved"
 
-      - name: Update EKS Cluster Public Access CIDRs
+      - name: Update Cluster Public Access CIDRs
         run: |
-          CLUSTER_NAME="${{ inputs.cluster_name }}"
-          RUNNER_IP="${{ steps.runner_ip.outputs.runner_ip }}"
-          
-          echo "Updating cluster public access to allow GitHub Actions runner..."
-          
-          # Get current public access CIDRs
           CURRENT_CIDRS=$(cat /tmp/original_cidrs.json)
-          
-          echo "Current CIDRs: $CURRENT_CIDRS"
-          
-          # Add runner IP to the list (if not already there)
-          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
-          
-          echo "New CIDRs: $NEW_CIDRS"
-          
-          # Update cluster configuration
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "${{ steps.runner_ip.outputs.runner_ip }}/32" '. + [$ip] | unique')
           aws eks update-cluster-config \
-            --name "$CLUSTER_NAME" \
+            --name ${{ inputs.cluster_name }} \
             --region ${{ inputs.region }} \
             --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
-          
-          echo "Waiting for cluster update to complete..."
           aws eks wait cluster-active \
-            --name "$CLUSTER_NAME" \
+            --name ${{ inputs.cluster_name }} \
             --region ${{ inputs.region }}
-          
-          echo "✅ Cluster public access updated"
+          echo "✅ Cluster access updated"
 
-      - name: Create EKS Access Entry for GitHub Actions
+      - name: Create EKS Access Entry
         continue-on-error: true
         run: |
           ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
-          CLUSTER_NAME="${{ inputs.cluster_name }}"
-          
-          echo "Creating EKS access entry for GitHub Actions role..."
-          
-          # Check if access entry already exists
           if aws eks describe-access-entry \
-            --cluster-name "$CLUSTER_NAME" \
+            --cluster-name ${{ inputs.cluster_name }} \
             --principal-arn "$ROLE_ARN" \
             --region ${{ inputs.region }} 2>/dev/null; then
-            echo "✅ Access entry already exists"
+            echo "✅ Access entry exists"
           else
-            # Create access entry
             aws eks create-access-entry \
-              --cluster-name "$CLUSTER_NAME" \
+              --cluster-name ${{ inputs.cluster_name }} \
               --principal-arn "$ROLE_ARN" \
               --type STANDARD \
               --region ${{ inputs.region }}
-            
             echo "✅ Access entry created"
           fi
-          
-          # Associate cluster admin policy
           aws eks associate-access-policy \
-            --cluster-name "$CLUSTER_NAME" \
+            --cluster-name ${{ inputs.cluster_name }} \
             --principal-arn "$ROLE_ARN" \
             --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
             --access-scope type=cluster \
-            --region ${{ inputs.region }} 2>/dev/null || echo "Policy already associated or access entry doesn't support it"
-          
-          echo "✅ GitHub Actions role has cluster access"
+            --region ${{ inputs.region }} 2>/dev/null || true
+          echo "✅ Cluster access granted"
 
       - name: Get AWS Account ID
         id: account
@@ -275,34 +246,14 @@ jobs:
       - name: Configure kubectl
         run: |
           aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
-          kubectl version --client
-          echo "✅ kubectl configured"
-
-      - name: Verify Cluster Access
-        run: |
-          echo "Testing cluster connectivity..."
           kubectl cluster-info
-          kubectl get nodes
-          echo "✅ Successfully connected to cluster"
+          echo "✅ Cluster connected"
 
       - name: Deploy Helm Chart
         if: inputs.action == 'deploy'
         id: helm_deploy
         run: |
-          echo "=========================================="
-          echo "Deploying API with Helm"
-          echo "=========================================="
-          
-          # Verify chart path exists
-          if [ ! -d "${{ env.HELM_CHART_PATH }}" ]; then
-            echo "❌ Chart path not found: ${{ env.HELM_CHART_PATH }}"
-            ls -la Kubernetes-Helm/
-            exit 1
-          fi
-          
-          echo "✅ Chart path found: ${{ env.HELM_CHART_PATH }}"
-          
-          # Set Helm values
+          [ ! -d "${{ env.HELM_CHART_PATH }}" ] && echo "❌ Chart not found" && exit 1
           helm upgrade api ${{ env.HELM_CHART_PATH }} \
             --install \
             --namespace nodejs \
