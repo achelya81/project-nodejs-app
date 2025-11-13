@@ -18,8 +18,15 @@ restart mysql server
 - Install on bastion: sudo apt install awscli, sudo apt install kubectl
 - create Role(that give access to EKS cluster) and added that Role to my Bastion VM
 - Install kubectl on Ubuntu VM Bastion
-- connect to EKS cluster from VM: aws eks --region <region> update-kubeconfig --name <cluster-name>  (check all availabele clusters: kubectl config get-contexts
-)
+- connect to EKS cluster from VM: aws eks --region <region> update-kubeconfig --name <cluster-name>  (check all availabele clusters): 
+   kubectl config get-contexts
+   kubectl config get-clusters
+
+- delete cluster:
+   kubectl config delete-context my-eks-cluster
+   kubectl config delete-cluster <cluster_name> (kubectl config get-clusters)
+
+
 - Install Helm on Bastion VM
     wget https://get.helm.sh/helm-v4.0.0-rc.1-linux-amd64.tar.gz # Replace with the desired version
     tar -zxvf helm-v4.0.0-rc.1-linux-amd64.tar.gz
