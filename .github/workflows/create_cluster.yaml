@@ -156,7 +156,15 @@ jobs:
           # Check and import cluster role
           if aws iam get-role --role-name ${{ inputs.cluster_name }}-cluster-role 2>/dev/null >/dev/null; then
             echo "✓ Found existing cluster role: ${{ inputs.cluster_name }}-cluster-role"
-            if terraform import module.iam_roles_basic.aws_iam_role.eks_cluster ${{ inputs.cluster_name }}-cluster-role 2>/dev/null; then
+            if terraform import \
+              -var="aws_region=${{ inputs.region }}" \
+              -var="cluster_name=${{ inputs.cluster_name }}" \
+              -var="cluster_version=${{ inputs.cluster_version }}" \
+              -var="node_desired_size=${{ inputs.node_desired_size }}" \
+              -var="node_disk_size=${{ inputs.node_disk_size }}" \
+              -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
+              -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}" \
+              module.iam_roles_basic.aws_iam_role.eks_cluster ${{ inputs.cluster_name }}-cluster-role 2>/dev/null; then
               echo "  → Imported successfully"
               IMPORTED=$((IMPORTED + 1))
             else
@@ -171,7 +179,15 @@ jobs:
           # Check and import node role
           if aws iam get-role --role-name ${{ inputs.cluster_name }}-node-group-role 2>/dev/null >/dev/null; then
             echo "✓ Found existing node role: ${{ inputs.cluster_name }}-node-group-role"
-            if terraform import module.iam_roles_basic.aws_iam_role.eks_nodes ${{ inputs.cluster_name }}-node-group-role 2>/dev/null; then
+            if terraform import \
+              -var="aws_region=${{ inputs.region }}" \
+              -var="cluster_name=${{ inputs.cluster_name }}" \
+              -var="cluster_version=${{ inputs.cluster_version }}" \
+              -var="node_desired_size=${{ inputs.node_desired_size }}" \
+              -var="node_disk_size=${{ inputs.node_disk_size }}" \
+              -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
+              -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}" \
+              module.iam_roles_basic.aws_iam_role.eks_nodes ${{ inputs.cluster_name }}-node-group-role 2>/dev/null; then
               echo "  → Imported successfully"
               IMPORTED=$((IMPORTED + 1))
             else
@@ -186,7 +202,15 @@ jobs:
           # Check and import secrets manager policy
           if aws iam get-policy --policy-arn arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null >/dev/null; then
             echo "✓ Found existing secrets manager policy: ${{ inputs.cluster_name }}-secrets-manager-policy"
-            if terraform import module.iam_roles_basic.aws_iam_policy.secrets_manager_policy arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null; then
+            if terraform import \
+              -var="aws_region=${{ inputs.region }}" \
+              -var="cluster_name=${{ inputs.cluster_name }}" \
+              -var="cluster_version=${{ inputs.cluster_version }}" \
+              -var="node_desired_size=${{ inputs.node_desired_size }}" \
+              -var="node_disk_size=${{ inputs.node_disk_size }}" \
+              -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
+              -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}" \
+              module.iam_roles_basic.aws_iam_policy.secrets_manager_policy arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null; then
               echo "  → Imported successfully"
               IMPORTED=$((IMPORTED + 1))
             else
