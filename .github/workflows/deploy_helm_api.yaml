@@ -258,10 +258,27 @@ jobs:
         if: inputs.action == 'deploy'
         run: |
           if kubectl get namespace nodejs 2>/dev/null; then
-            echo "✅ Namespace 'nodejs' already exists"
+            echo "Namespace 'nodejs' already exists, checking labels..."
+            
+            # Check if namespace has Helm labels
+            HAS_HELM_LABEL=$(kubectl get namespace nodejs -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || echo "")
+            
+            if [ "$HAS_HELM_LABEL" != "Helm" ]; then
+              echo "Adding Helm labels and annotations to existing namespace..."
+              kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm --overwrite
+              kubectl annotate namespace nodejs meta.helm.sh/release-name=api --overwrite
+              kubectl annotate namespace nodejs meta.helm.sh/release-namespace=nodejs --overwrite
+              echo "✅ Namespace updated with Helm metadata"
+            else
+              echo "✅ Namespace already has Helm labels"
+            fi
           else
+            echo "Creating namespace with Helm labels..."
             kubectl create namespace nodejs
-            echo "✅ Namespace 'nodejs' created"
+            kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm
+            kubectl annotate namespace nodejs meta.helm.sh/release-name=api
+            kubectl annotate namespace nodejs meta.helm.sh/release-namespace=nodejs
+            echo "✅ Namespace 'nodejs' created with Helm metadata"
           fi
 
       - name: Install Helm
