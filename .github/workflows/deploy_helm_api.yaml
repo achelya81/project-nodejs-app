@@ -455,3 +455,4 @@ jobs:
           echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All API resources have been removed from the cluster." >> $GITHUB_STEP_SUMMARY
+
