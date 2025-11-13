@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.configmap.name }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: {{ .Chart.Name }}
+data:
+  PORT: "{{ .Values.configmap.data.port }}"
+  DB: "{{ .Values.configmap.data.database }}"
+  DBHOST: "{{ .Values.configmap.data.dbHost }}"
+  DBPORT: "{{ .Values.configmap.data.dbPort }}"

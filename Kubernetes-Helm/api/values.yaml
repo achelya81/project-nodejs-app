@@ -1,20 +1,36 @@
+namespace:
+  name: nodejs
+
 deployment:
   name: api
   replicas: 2
   image: 
     repository: 841740285950.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api
     tag: "latest"
-  port: 80
+  containerPort: 3000
 
 service:
   name: api-service
+  type: ClusterIP
   port: 80
-  type: LoadBalancer
+  targetPort: 3000
 
-namespace:
-  name: api
+ingress:
+  name: api-ingress
+  className: alb
+  path: /api
 
-#ingress:
+configmap:
+  name: api-config
+  data:
+    port: "3000"
+    database: "myapp"
+    dbHost: "mysql-service.nodejs.svc.cluster.local"
+    dbPort: "3306"
 
-#hpa
+secret:
+  name: api-secret
+  data:
+    dbUser: "appuser"
+    dbPassword: "apppassword"
 

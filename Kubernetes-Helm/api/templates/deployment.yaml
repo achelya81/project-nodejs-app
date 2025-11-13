@@ -2,21 +2,53 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Values.deployment.name }}
+  namespace: {{ .Values.namespace.name }}
   labels:
-    app: {{ .Chart.Name}}
-    kaizen: {{ Release.Name}}
+    app: {{ .Chart.Name }}
+    release: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.deployment.replicas }}
   selector:
     matchLabels:
-      app: api
+      app: {{ .Chart.Name }}
   template:
     metadata:
       labels:
-        app: api
+        app: {{ .Chart.Name }}
     spec:
       containers:
-      - name: {{ .Chart.Name}}
+      - name: {{ .Chart.Name }}
         image: {{ .Values.deployment.image.repository }}:{{ .Values.deployment.image.tag }}
         ports:
-        - containerPort: {{ .Values.deployment.port }}
+        - containerPort: {{ .Values.deployment.containerPort }}
+        env:
+        - name: PORT
+          valueFrom:
+            configMapKeyRef:
+              name: {{ .Values.configmap.name }}
+              key: PORT
+        - name: DB
+          valueFrom:
+            configMapKeyRef:
+              name: {{ .Values.configmap.name }}
+              key: DB
+        - name: DBHOST
+          valueFrom:
+            configMapKeyRef:
+              name: {{ .Values.configmap.name }}
+              key: DBHOST
+        - name: DBPORT
+          valueFrom:
+            configMapKeyRef:
+              name: {{ .Values.configmap.name }}
+              key: DBPORT
+        - name: DBUSER
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.secret.name }}
+              key: DBUSER
+        - name: DBPASS
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.secret.name }}
+              key: DBPASS
