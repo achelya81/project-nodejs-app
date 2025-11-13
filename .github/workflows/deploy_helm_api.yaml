@@ -100,57 +100,67 @@ jobs:
             exit 1
           fi
 
-      - name: Save Current Public Access CIDRs
+      - name: Get GitHub Actions Runner IP
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          
+          # Validate IPv4 format
+          if [[ $RUNNER_IP =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+            echo "✅ Valid IPv4 address: $RUNNER_IP"
+            echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          else
+            echo "❌ Invalid IP address format: $RUNNER_IP"
+            exit 1
+          fi
+
+      - name: Save Original CIDRs
         id: save_cidrs
         run: |
           CLUSTER_NAME="${{ inputs.cluster_name }}"
           
-          echo "Getting current public access CIDRs..."
+          echo "Saving current public access CIDRs..."
           CURRENT_CIDRS=$(aws eks describe-cluster \
             --name "$CLUSTER_NAME" \
             --region ${{ inputs.region }} \
             --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
             --output json | jq -c .)
           
-          echo "Current CIDRs: $CURRENT_CIDRS"
+          echo "Original CIDRs: $CURRENT_CIDRS"
           
-          # Save to file instead of output (to handle multiline JSON)
+          # Save to file
           echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
-          
-          # Also set a flag that we have CIDRs to restore
-          echo "has_cidrs=true" >> $GITHUB_OUTPUT
+          echo "✅ Original CIDRs saved"
 
-      - name: Temporarily Open Cluster Access
+      - name: Update EKS Cluster Public Access CIDRs
         run: |
           CLUSTER_NAME="${{ inputs.cluster_name }}"
+          RUNNER_IP="${{ steps.runner_ip.outputs.runner_ip }}"
           
-          echo "⚠️ Temporarily opening cluster access to 0.0.0.0/0 for deployment..."
+          echo "Updating cluster public access to allow GitHub Actions runner..."
           
+          # Get current public access CIDRs
+          CURRENT_CIDRS=$(cat /tmp/original_cidrs.json)
+          
+          echo "Current CIDRs: $CURRENT_CIDRS"
+          
+          # Add runner IP to the list (if not already there)
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
+          
+          echo "New CIDRs: $NEW_CIDRS"
+          
+          # Update cluster configuration
           aws eks update-cluster-config \
             --name "$CLUSTER_NAME" \
             --region ${{ inputs.region }} \
-            --resources-vpc-config publicAccessCidrs=["0.0.0.0/0"]
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
           
           echo "Waiting for cluster update to complete..."
-          sleep 30
+          aws eks wait cluster-active \
+            --name "$CLUSTER_NAME" \
+            --region ${{ inputs.region }}
           
-          # Wait for update to be active
-          for i in {1..20}; do
-            STATUS=$(aws eks describe-update \
-              --name "$CLUSTER_NAME" \
-              --region ${{ inputs.region }} \
-              --query 'update.status' \
-              --output text 2>/dev/null | tail -1)
-            
-            if [ "$STATUS" = "Successful" ] || [ "$STATUS" = "Failed" ]; then
-              break
-            fi
-            
-            echo "Update status: $STATUS (waiting...)"
-            sleep 15
-          done
-          
-          echo "✅ Cluster access temporarily opened"
+          echo "✅ Cluster public access updated"
 
       - name: Create EKS Access Entry for GitHub Actions
         continue-on-error: true
@@ -447,8 +457,8 @@ jobs:
           echo "helm upgrade api ../../Kubernetes-Helm/api --set deployment.replicas=3 -n nodejs" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
-      - name: Restore Cluster Access CIDRs
-        if: always() && steps.save_cidrs.outputs.has_cidrs == 'true'
+      - name: Restore Original CIDRs
+        if: always()
         continue-on-error: true
         run: |
           CLUSTER_NAME="${{ inputs.cluster_name }}"
@@ -459,14 +469,20 @@ jobs:
             echo "Restoring original public access CIDRs..."
             echo "Original CIDRs: $ORIGINAL_CIDRS"
             
+            # Update cluster configuration back to original
             aws eks update-cluster-config \
               --name "$CLUSTER_NAME" \
               --region ${{ inputs.region }} \
               --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS"
             
-            echo "✅ Cluster access CIDRs restored"
+            echo "Waiting for cluster update to complete..."
+            aws eks wait cluster-active \
+              --name "$CLUSTER_NAME" \
+              --region ${{ inputs.region }} || true
+            
+            echo "✅ Original CIDRs restored (runner IP removed)"
           else
-            echo "⚠️ No original CIDRs file found"
+            echo "⚠️ No original CIDRs file found, skipping restoration"
           fi
 
       - name: Destroy Summary
