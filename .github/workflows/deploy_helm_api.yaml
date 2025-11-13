@@ -100,47 +100,6 @@ jobs:
             exit 1
           fi
 
-      - name: Get GitHub Actions Runner IP
-        id: runner_ip
-        run: |
-          RUNNER_IP=$(curl -s https://api.ipify.org)
-          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
-          echo "GitHub Actions Runner IP: $RUNNER_IP"
-
-      - name: Update EKS Cluster Public Access CIDRs
-        run: |
-          CLUSTER_NAME="${{ inputs.cluster_name }}"
-          RUNNER_IP="${{ steps.runner_ip.outputs.runner_ip }}"
-          
-          echo "Updating cluster public access to allow GitHub Actions runner..."
-          
-          # Get current public access CIDRs
-          CURRENT_CIDRS=$(aws eks describe-cluster \
-            --name "$CLUSTER_NAME" \
-            --region ${{ inputs.region }} \
-            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
-            --output json)
-          
-          echo "Current CIDRs: $CURRENT_CIDRS"
-          
-          # Add runner IP to the list (if not already there)
-          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
-          
-          echo "New CIDRs: $NEW_CIDRS"
-          
-          # Update cluster configuration
-          aws eks update-cluster-config \
-            --name "$CLUSTER_NAME" \
-            --region ${{ inputs.region }} \
-            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
-          
-          echo "Waiting for cluster update to complete..."
-          aws eks wait cluster-active \
-            --name "$CLUSTER_NAME" \
-            --region ${{ inputs.region }}
-          
-          echo "✅ Cluster public access updated"
-
       - name: Create EKS Access Entry for GitHub Actions
         continue-on-error: true
         run: |
@@ -246,60 +205,72 @@ jobs:
           
           echo "✅ S3 bucket created and configured: $BUCKET_NAME"
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - name: Install Helm
+        uses: azure/setup-helm@v4
         with:
-          terraform_version: 1.6.0
+          version: '3.13.0'
 
-      - name: Terraform Init
-        working-directory: ${{ env.TF_DIR }}
+      - name: Configure kubectl
         run: |
-          terraform init \
-            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/api/${{ env.ENVIRONMENT }}/terraform.tfstate" \
-            -backend-config="region=${{ inputs.region }}" \
-            -backend-config="encrypt=true"
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl version --client
+          echo "✅ kubectl configured"
 
-      - name: Terraform Validate
-        working-directory: ${{ env.TF_DIR }}
-        run: terraform validate
-
-      - name: Terraform Plan
-        if: inputs.action == 'deploy'
-        working-directory: ${{ env.TF_DIR }}
+      - name: Verify Cluster Access
         run: |
-          terraform plan \
-            -var="region=${{ inputs.region }}" \
-            -var="cluster_name=${{ inputs.cluster_name }}" \
-            -var="release_name=api" \
-            -var="chart_path=${{ env.HELM_CHART_PATH }}" \
-            -var="namespace=nodejs" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="replicas=${{ env.REPLICAS }}" \
-            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
-            -var="image_tag=${{ env.IMAGE_TAG }}" \
-            -var="app_port=${{ env.APP_PORT }}" \
-            -var="database_name=${{ inputs.database_name }}" \
-            -var="database_host=${{ inputs.database_host }}" \
-            -var="database_port=${{ inputs.database_port }}" \
-            -var="database_user=${{ inputs.database_user }}" \
-            -var="database_password=${{ inputs.database_password }}" \
-            -out=tfplan
+          echo "Testing cluster connectivity..."
+          kubectl cluster-info
+          kubectl get nodes
+          echo "✅ Successfully connected to cluster"
 
-      - name: Terraform Apply
+      - name: Deploy Helm Chart
         if: inputs.action == 'deploy'
-        working-directory: ${{ env.TF_DIR }}
-        run: terraform apply -auto-approve tfplan
+        id: helm_deploy
+        run: |
+          echo "=========================================="
+          echo "Deploying API with Helm"
+          echo "=========================================="
+          
+          # Set Helm values
+          helm upgrade api ${{ env.HELM_CHART_PATH }} \
+            --install \
+            --create-namespace \
+            --namespace nodejs \
+            --set environment=${{ env.ENVIRONMENT }} \
+            --set namespace.name=nodejs \
+            --set deployment.name=api \
+            --set deployment.replicas=${{ env.REPLICAS }} \
+            --set deployment.image.repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api \
+            --set deployment.image.tag=${{ env.IMAGE_TAG }} \
+            --set deployment.containerPort=${{ env.APP_PORT }} \
+            --set service.name=api-service \
+            --set service.type=ClusterIP \
+            --set service.port=80 \
+            --set service.targetPort=${{ env.APP_PORT }} \
+            --set ingress.name=api-ingress \
+            --set ingress.className=alb \
+            --set ingress.path=/api \
+            --set configmap.name=api-config \
+            --set configmap.data.port=${{ env.APP_PORT }} \
+            --set configmap.data.database=${{ inputs.database_name }} \
+            --set configmap.data.dbHost=${{ inputs.database_host }} \
+            --set configmap.data.dbPort=${{ inputs.database_port }} \
+            --set secret.name=api-secret \
+            --set secret.data.dbUser=${{ inputs.database_user }} \
+            --set secret.data.dbPassword=${{ inputs.database_password }} \
+            --wait \
+            --timeout 5m
+          
+          echo "✅ Helm chart deployed successfully"
 
       - name: Get Deployment Info
         if: inputs.action == 'deploy'
-        working-directory: ${{ env.TF_DIR }}
         id: deployment_info
         run: |
-          RELEASE_NAME=$(terraform output -raw release_name)
-          RELEASE_NAMESPACE=$(terraform output -raw release_namespace)
-          RELEASE_STATUS=$(terraform output -raw release_status)
-          RELEASE_VERSION=$(terraform output -raw release_version)
+          RELEASE_NAME="api"
+          RELEASE_NAMESPACE="nodejs"
+          RELEASE_STATUS=$(helm status api -n nodejs -o json | jq -r '.info.status')
+          RELEASE_VERSION=$(helm list -n nodejs -o json | jq -r '.[] | select(.name=="api") | .revision')
           
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
           echo "release_namespace=$RELEASE_NAMESPACE" >> $GITHUB_OUTPUT
@@ -310,12 +281,6 @@ jobs:
           echo "   Namespace: $RELEASE_NAMESPACE"
           echo "   Status: $RELEASE_STATUS"
           echo "   Version: $RELEASE_VERSION"
-
-      - name: Configure kubectl
-        if: inputs.action == 'deploy'
-        run: |
-          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
-          kubectl version --client
 
       - name: Verify Deployment
         if: inputs.action == 'deploy'
@@ -362,26 +327,20 @@ jobs:
             echo "⏳ ALB is being provisioned"
           fi
 
-      - name: Terraform Destroy
+      - name: Uninstall Helm Chart
         if: inputs.action == 'destroy'
-        working-directory: ${{ env.TF_DIR }}
         run: |
-          terraform destroy -auto-approve \
-            -var="region=${{ inputs.region }}" \
-            -var="cluster_name=${{ inputs.cluster_name }}" \
-            -var="release_name=api" \
-            -var="chart_path=${{ env.HELM_CHART_PATH }}" \
-            -var="namespace=nodejs" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="replicas=${{ env.REPLICAS }}" \
-            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
-            -var="image_tag=${{ env.IMAGE_TAG }}" \
-            -var="app_port=${{ env.APP_PORT }}" \
-            -var="database_name=${{ inputs.database_name }}" \
-            -var="database_host=${{ inputs.database_host }}" \
-            -var="database_port=${{ inputs.database_port }}" \
-            -var="database_user=${{ inputs.database_user }}" \
-            -var="database_password=${{ inputs.database_password }}"
+          echo "=========================================="
+          echo "Uninstalling API Helm Chart"
+          echo "=========================================="
+          
+          # Configure kubectl
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          
+          # Uninstall Helm release
+          helm uninstall api -n nodejs --wait
+          
+          echo "✅ Helm chart uninstalled successfully"
 
       - name: Deployment Summary
         if: inputs.action == 'deploy'
