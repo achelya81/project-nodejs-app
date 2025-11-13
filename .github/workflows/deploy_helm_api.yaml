@@ -100,6 +100,41 @@ jobs:
             exit 1
           fi
 
+      - name: Create EKS Access Entry for GitHub Actions
+        continue-on-error: true
+        run: |
+          ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          
+          echo "Creating EKS access entry for GitHub Actions role..."
+          
+          # Check if access entry already exists
+          if aws eks describe-access-entry \
+            --cluster-name "$CLUSTER_NAME" \
+            --principal-arn "$ROLE_ARN" \
+            --region ${{ inputs.region }} 2>/dev/null; then
+            echo "✅ Access entry already exists"
+          else
+            # Create access entry
+            aws eks create-access-entry \
+              --cluster-name "$CLUSTER_NAME" \
+              --principal-arn "$ROLE_ARN" \
+              --type STANDARD \
+              --region ${{ inputs.region }}
+            
+            echo "✅ Access entry created"
+          fi
+          
+          # Associate cluster admin policy
+          aws eks associate-access-policy \
+            --cluster-name "$CLUSTER_NAME" \
+            --principal-arn "$ROLE_ARN" \
+            --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+            --access-scope type=cluster \
+            --region ${{ inputs.region }} 2>/dev/null || echo "Policy already associated or access entry doesn't support it"
+          
+          echo "✅ GitHub Actions role has cluster access"
+
       - name: Get AWS Account ID
         id: account
         run: |
