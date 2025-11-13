@@ -22,7 +22,7 @@ resource "helm_release" "app" {
   }
 
   dynamic "set_sensitive" {
-    for_each = var.sensitive_values
+    for_each = nonsensitive(var.sensitive_values)
     content {
       name  = set_sensitive.key
       value = tostring(set_sensitive.value)
