@@ -39,6 +39,23 @@ provider "helm" {
   }
 }
 
+# Determine if this is a MySQL deployment
+locals {
+  is_mysql = var.database_host == "unused"
+  
+  # Prepare sensitive values based on deployment type
+  mysql_secrets = {
+    "secret.data.rootPassword" = var.mysql_root_password != "" ? var.mysql_root_password : var.database_password
+    "secret.data.user"         = var.database_user
+    "secret.data.password"     = var.database_password
+  }
+  
+  app_secrets = {
+    "secret.data.dbUser"     = var.database_user
+    "secret.data.dbPassword" = var.database_password
+  }
+}
+
 # Deploy Helm chart (api, web, or mysql)
 module "app_helm" {
   source = "../modules/helm"
@@ -108,17 +125,8 @@ module "app_helm" {
     }
   )
 
-  # Sensitive values - different structure for mysql vs api/web
-  sensitive_values = var.database_host == "unused" ? {
-    # MySQL secrets
-    "secret.data.rootPassword" = var.mysql_root_password != "" ? var.mysql_root_password : var.database_password
-    "secret.data.user"         = var.database_user
-    "secret.data.password"     = var.database_password
-  } : {
-    # API/Web secrets
-    "secret.data.dbUser"     = var.database_user
-    "secret.data.dbPassword" = var.database_password
-  }
+  # Sensitive values - use locals to avoid conditional issues
+  sensitive_values = local.is_mysql ? local.mysql_secrets : local.app_secrets
 
   wait          = var.wait
   timeout       = var.timeout
