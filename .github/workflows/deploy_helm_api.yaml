@@ -1,4 +1,4 @@
-name: Deploy API with Helm (Terraform)
+name: X Deploy Helm 'api' with Terraform
 
 on:
   workflow_dispatch:
