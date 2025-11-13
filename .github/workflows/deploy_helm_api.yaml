@@ -100,6 +100,53 @@ jobs:
             exit 1
           fi
 
+      - name: Save Current Public Access CIDRs
+        id: save_cidrs
+        run: |
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          
+          echo "Getting current public access CIDRs..."
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name "$CLUSTER_NAME" \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json)
+          
+          echo "Current CIDRs: $CURRENT_CIDRS"
+          echo "cidrs=$CURRENT_CIDRS" >> $GITHUB_OUTPUT
+
+      - name: Temporarily Open Cluster Access
+        run: |
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          
+          echo "⚠️ Temporarily opening cluster access to 0.0.0.0/0 for deployment..."
+          
+          aws eks update-cluster-config \
+            --name "$CLUSTER_NAME" \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config publicAccessCidrs=["0.0.0.0/0"]
+          
+          echo "Waiting for cluster update to complete..."
+          sleep 30
+          
+          # Wait for update to be active
+          for i in {1..20}; do
+            STATUS=$(aws eks describe-update \
+              --name "$CLUSTER_NAME" \
+              --region ${{ inputs.region }} \
+              --query 'update.status' \
+              --output text 2>/dev/null | tail -1)
+            
+            if [ "$STATUS" = "Successful" ] || [ "$STATUS" = "Failed" ]; then
+              break
+            fi
+            
+            echo "Update status: $STATUS (waiting...)"
+            sleep 15
+          done
+          
+          echo "✅ Cluster access temporarily opened"
+
       - name: Create EKS Access Entry for GitHub Actions
         continue-on-error: true
         run: |
@@ -394,6 +441,27 @@ jobs:
           echo "# Scale deployment" >> $GITHUB_STEP_SUMMARY
           echo "helm upgrade api ../../Kubernetes-Helm/api --set deployment.replicas=3 -n nodejs" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore Cluster Access CIDRs
+        if: always()
+        continue-on-error: true
+        run: |
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          ORIGINAL_CIDRS='${{ steps.save_cidrs.outputs.cidrs }}'
+          
+          if [ -n "$ORIGINAL_CIDRS" ] && [ "$ORIGINAL_CIDRS" != "null" ]; then
+            echo "Restoring original public access CIDRs..."
+            echo "Original CIDRs: $ORIGINAL_CIDRS"
+            
+            aws eks update-cluster-config \
+              --name "$CLUSTER_NAME" \
+              --region ${{ inputs.region }} \
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS"
+            
+            echo "✅ Cluster access CIDRs restored"
+          else
+            echo "⚠️ No original CIDRs to restore"
+          fi
 
       - name: Destroy Summary
         if: inputs.action == 'destroy'
