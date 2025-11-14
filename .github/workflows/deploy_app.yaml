@@ -166,6 +166,36 @@ jobs:
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
           echo "✅ Namespace ready"
 
+      - name: Check and Install EBS CSI Driver
+        if: inputs.action == 'deploy'
+        run: |
+          echo "=========================================="
+          echo "Checking EBS CSI Driver"
+          echo "=========================================="
+          
+          if kubectl get pods -n kube-system | grep -q ebs-csi; then
+            echo "✅ EBS CSI driver is already installed"
+          else
+            echo "⚠️ EBS CSI driver not found - installing..."
+            echo ""
+            
+            # Install EBS CSI driver using EKS add-on
+            echo "Installing EBS CSI driver as EKS add-on..."
+            aws eks create-addon \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --addon-name aws-ebs-csi-driver \
+              --region ${{ inputs.region }} 2>&1 || echo "Add-on may already exist or installation in progress"
+            
+            echo ""
+            echo "Waiting for EBS CSI driver to be ready..."
+            sleep 30
+            
+            # Check if it's running
+            kubectl get pods -n kube-system | grep ebs-csi || echo "Still deploying..."
+            
+            echo "✅ EBS CSI driver installation initiated"
+          fi
+
       - name: Check Cluster Capacity
         if: inputs.action == 'deploy'
         run: |
@@ -176,6 +206,9 @@ jobs:
           echo "Nodes:"
           kubectl get nodes -o wide
           echo ""
+          echo "Storage Classes:"
+          kubectl get storageclass
+          echo ""
           echo "Current Pods:"
           kubectl get pods -A -o wide
           echo ""
@@ -183,7 +216,6 @@ jobs:
           kubectl get pods -A -o json | jq -r '.items[] | .spec.nodeName' | sort | uniq -c
           echo ""
           echo "⚠️ NOTE: If cluster is full, deployment will fail"
-          echo "Consider scaling down existing deployments or adding more nodes"
 
       # ==========================================
       # DEPLOY MYSQL
@@ -245,9 +277,19 @@ jobs:
           echo "=========================================="
           kubectl get pods -n ${{ env.NAMESPACE }} -l app=mysql -o wide || true
           echo ""
-          kubectl describe pods -n ${{ env.NAMESPACE }} -l app=mysql || true
+          echo "PersistentVolumeClaims:"
+          kubectl get pvc -n ${{ env.NAMESPACE }} || true
           echo ""
-          kubectl get statefulset mysql -n ${{ env.NAMESPACE }} -o yaml || true
+          echo "PVC Details:"
+          kubectl describe pvc -n ${{ env.NAMESPACE }} || true
+          echo ""
+          echo "Storage Classes:"
+          kubectl get storageclass || true
+          echo ""
+          echo "PersistentVolumes:"
+          kubectl get pv || true
+          echo ""
+          kubectl describe pods -n ${{ env.NAMESPACE }} -l app=mysql || true
 
       - name: Fail if MySQL Deploy Failed
         if: inputs.action == 'deploy' && steps.mysql_deploy.outcome == 'failure'
@@ -255,14 +297,19 @@ jobs:
           echo "❌ MySQL deployment failed - check debug output above"
           echo ""
           echo "Common issues:"
-          echo "1. Cluster is full (no capacity for new pods)"
-          echo "2. PVC provisioning failed"
+          echo "1. PVC stuck in Pending - Storage class 'gp2' not available or EBS CSI driver not installed"
+          echo "2. Cluster is full (no capacity for new pods)"
           echo "3. Image pull issues"
           echo ""
-          echo "Solutions:"
-          echo "- Scale down existing deployments"
+          echo "Solutions for PVC issues:"
+          echo "- Install EBS CSI driver: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html"
+          echo "- Check storage class: kubectl get storageclass"
+          echo "- Use different storage class in MySQL Helm chart values"
+          echo ""
+          echo "Solutions for capacity issues:"
+          echo "- Scale down existing deployments: kubectl scale deployment api web -n nodejs --replicas=0"
           echo "- Add more nodes to cluster"
-          echo "- Check storage class availability"
+          echo "- Delete unused resources: kubectl delete pod <pod-name> -n nodejs --force"
           exit 1
 
       - name: Wait for MySQL
