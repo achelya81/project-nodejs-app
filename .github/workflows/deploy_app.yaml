@@ -166,6 +166,39 @@ jobs:
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
           echo "✅ Namespace ready"
 
+      - name: Clean Up Existing Deployments
+        if: inputs.action == 'deploy'
+        continue-on-error: true
+        run: |
+          echo "=========================================="
+          echo "Cleaning Up Existing Deployments"
+          echo "=========================================="
+          echo ""
+          echo "⚠️ Scaling down existing deployments to free up cluster capacity..."
+          echo ""
+          
+          # Check if deployments exist
+          if kubectl get deployment api -n ${{ env.NAMESPACE }} 2>/dev/null; then
+            echo "Scaling down API deployment..."
+            kubectl scale deployment api -n ${{ env.NAMESPACE }} --replicas=0
+          fi
+          
+          if kubectl get deployment web -n ${{ env.NAMESPACE }} 2>/dev/null; then
+            echo "Scaling down Web deployment..."
+            kubectl scale deployment web -n ${{ env.NAMESPACE }} --replicas=0
+          fi
+          
+          if kubectl get statefulset mysql -n ${{ env.NAMESPACE }} 2>/dev/null; then
+            echo "Scaling down MySQL statefulset..."
+            kubectl scale statefulset mysql -n ${{ env.NAMESPACE }} --replicas=0
+          fi
+          
+          echo ""
+          echo "Waiting for pods to terminate..."
+          sleep 10
+          
+          echo "✅ Cleanup complete - cluster capacity freed"
+
       - name: Check and Install EBS CSI Driver
         if: inputs.action == 'deploy'
         run: |
