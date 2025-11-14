@@ -221,6 +221,28 @@ jobs:
             -backend-config="encrypt=true"
           echo "✅ Terraform initialized"
 
+      - name: Verify ECR Image Exists
+        if: inputs.action == 'deploy'
+        run: |
+          echo "Checking if web image exists in ECR..."
+          REPO_NAME="nodejs-nyan-app/web"
+          IMAGE_TAG="${{ env.IMAGE_TAG }}"
+          
+          if aws ecr describe-images \
+            --repository-name "$REPO_NAME" \
+            --image-ids imageTag="$IMAGE_TAG" \
+            --region ${{ inputs.region }} 2>/dev/null; then
+            echo "✅ Image found: $REPO_NAME:$IMAGE_TAG"
+          else
+            echo "❌ ERROR: Image not found in ECR: $REPO_NAME:$IMAGE_TAG"
+            echo ""
+            echo "Available images in repository:"
+            aws ecr list-images --repository-name "$REPO_NAME" --region ${{ inputs.region }} || echo "Repository may not exist"
+            echo ""
+            echo "Please build and push the web image first"
+            exit 1
+          fi
+
       - name: Configure kubectl
         if: inputs.action == 'deploy'
         run: |
@@ -310,9 +332,38 @@ jobs:
       - name: Terraform Apply
         if: inputs.action == 'deploy'
         working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        id: terraform_apply
         run: |
           terraform apply -auto-approve tfplan
           echo "✅ Terraform applied successfully"
+
+      - name: Debug - Check Pod Status
+        if: inputs.action == 'deploy'
+        continue-on-error: true
+        run: |
+          echo "=========================================="
+          echo "Checking Pod Status"
+          echo "=========================================="
+          kubectl get pods -n nodejs -l app=web -o wide || true
+          echo ""
+          echo "Pod Descriptions:"
+          kubectl describe pods -n nodejs -l app=web || true
+          echo ""
+          echo "Pod Logs:"
+          kubectl logs -n nodejs -l app=web --tail=100 --all-containers=true || true
+          echo ""
+          echo "ConfigMap:"
+          kubectl get configmap web-config -n nodejs -o yaml || true
+          echo ""
+          echo "Deployment:"
+          kubectl get deployment web -n nodejs -o yaml || true
+
+      - name: Fail if Terraform Apply Failed
+        if: inputs.action == 'deploy' && steps.terraform_apply.outcome == 'failure'
+        run: |
+          echo "❌ Terraform apply failed - check debug output above"
+          exit 1
 
       - name: Get Deployment Info
         if: inputs.action == 'deploy'
