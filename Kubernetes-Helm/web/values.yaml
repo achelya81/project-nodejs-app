@@ -1,8 +1,5 @@
 environment: dev
 
-namespace:
-  name: nodejs
-
 deployment:
   name: web
   replicas: 2
