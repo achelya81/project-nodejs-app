@@ -1,4 +1,4 @@
-name: Deploy Full Stack (MySQL + API + Web)
+name: X Deploy ALL
 
 on:
   workflow_dispatch:
