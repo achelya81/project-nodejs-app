@@ -65,7 +65,7 @@ env:
   HELM_CHART_PATH: './Kubernetes-Helm/api'
   ENVIRONMENT: 'dev'
   IMAGE_TAG: 'latest'
-  REPLICAS: '2'
+  REPLICAS: '1'
   APP_PORT: '3000'
 
 jobs:

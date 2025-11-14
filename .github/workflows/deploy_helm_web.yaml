@@ -43,7 +43,7 @@ env:
   HELM_CHART_PATH: './Kubernetes-Helm/web'
   ENVIRONMENT: 'dev'
   IMAGE_TAG: 'latest'
-  REPLICAS: '2'
+  REPLICAS: '1'
   APP_PORT: '3000'
 
 jobs:
@@ -317,25 +317,42 @@ jobs:
           echo "✅ Terraform applied successfully"
 
       - name: Debug - Check Pod Status
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' && always()
         continue-on-error: true
         run: |
           echo "=========================================="
-          echo "Checking Pod Status"
+          echo "Deployment Debug Information"
           echo "=========================================="
-          kubectl get pods -n nodejs -l app=web -o wide || true
           echo ""
-          echo "Pod Descriptions:"
-          kubectl describe pods -n nodejs -l app=web || true
+          echo "1. Checking Pods:"
+          kubectl get pods -n nodejs -l app=web -o wide 2>&1 || echo "No pods found or error getting pods"
           echo ""
-          echo "Pod Logs:"
-          kubectl logs -n nodejs -l app=web --tail=100 --all-containers=true || true
+          echo "2. Pod Events and Status:"
+          kubectl describe pods -n nodejs -l app=web 2>&1 || echo "No pods to describe"
           echo ""
-          echo "ConfigMap:"
-          kubectl get configmap web-config -n nodejs -o yaml || true
+          echo "3. Pod Logs (if available):"
+          POD_NAME=$(kubectl get pods -n nodejs -l app=web -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+          if [ -n "$POD_NAME" ]; then
+            echo "Logs from pod: $POD_NAME"
+            kubectl logs -n nodejs "$POD_NAME" --tail=50 --all-containers=true 2>&1 || echo "Could not get logs"
+          else
+            echo "No pods found to get logs from"
+          fi
           echo ""
-          echo "Deployment:"
-          kubectl get deployment web -n nodejs -o yaml || true
+          echo "4. Deployment Status:"
+          kubectl get deployment web -n nodejs -o yaml 2>&1 || echo "Deployment not found"
+          echo ""
+          echo "5. ConfigMap:"
+          kubectl get configmap web-config -n nodejs -o yaml 2>&1 || echo "ConfigMap not found"
+          echo ""
+          echo "6. Service:"
+          kubectl get svc web-service -n nodejs -o yaml 2>&1 || echo "Service not found"
+          echo ""
+          echo "7. Ingress:"
+          kubectl get ingress web-ingress -n nodejs -o yaml 2>&1 || echo "Ingress not found"
+          echo ""
+          echo "8. All resources in namespace:"
+          kubectl get all -n nodejs -l app=web 2>&1 || true
 
       - name: Fail if Terraform Apply Failed
         if: inputs.action == 'deploy' && steps.terraform_apply.outcome == 'failure'
