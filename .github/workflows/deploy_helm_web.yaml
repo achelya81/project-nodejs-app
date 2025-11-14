@@ -232,26 +232,17 @@ jobs:
         if: inputs.action == 'deploy'
         run: |
           if kubectl get namespace nodejs 2>/dev/null; then
-            echo "Namespace 'nodejs' already exists, checking labels..."
+            echo "✅ Namespace 'nodejs' already exists"
             
-            HAS_HELM_LABEL=$(kubectl get namespace nodejs -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || echo "")
+            # Remove any release-specific annotations if they exist
+            kubectl annotate namespace nodejs meta.helm.sh/release-name- --overwrite 2>/dev/null || true
+            kubectl annotate namespace nodejs meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
             
-            if [ "$HAS_HELM_LABEL" != "Helm" ]; then
-              echo "Adding Helm labels and annotations to existing namespace..."
-              kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm --overwrite
-              kubectl annotate namespace nodejs meta.helm.sh/release-name=web --overwrite
-              kubectl annotate namespace nodejs meta.helm.sh/release-namespace=nodejs --overwrite
-              echo "✅ Namespace updated with Helm metadata"
-            else
-              echo "✅ Namespace already has Helm labels"
-            fi
+            echo "✅ Namespace ready for deployment"
           else
-            echo "Creating namespace with Helm labels..."
+            echo "Creating namespace..."
             kubectl create namespace nodejs
-            kubectl label namespace nodejs app.kubernetes.io/managed-by=Helm
-            kubectl annotate namespace nodejs meta.helm.sh/release-name=web
-            kubectl annotate namespace nodejs meta.helm.sh/release-namespace=nodejs
-            echo "✅ Namespace 'nodejs' created with Helm metadata"
+            echo "✅ Namespace 'nodejs' created"
           fi
 
       - name: Install Helm
@@ -311,7 +302,7 @@ jobs:
             -var="database_port=unused" \
             -var="database_user=unused" \
             -var="database_password=unused" \
-            -var="mysql_root_password=" \
+            -var="mysql_root_password=unused" \
             -out=tfplan
           echo "✅ Terraform plan created"
 
@@ -452,7 +443,7 @@ jobs:
             -var="database_port=unused" \
             -var="database_user=unused" \
             -var="database_password=unused" \
-            -var="mysql_root_password="
+            -var="mysql_root_password=unused"
           echo "✅ Terraform destroyed successfully"
 
       - name: Clean Terraform State on Destroy Error
