@@ -86,8 +86,8 @@ module "app_helm" {
     {
       "configmap.name" = var.configmap_name
     },
-    # ConfigMap data for api/web
-    var.database_host != "unused" ? {
+    # ConfigMap data for api
+    var.database_host != "unused" && var.database_name != "unused" ? {
       "configmap.data.port"     = tostring(var.app_port)
       "configmap.data.database" = var.database_name
       "configmap.data.dbHost"   = var.database_host
@@ -95,6 +95,7 @@ module "app_helm" {
     } : {},
     # ConfigMap data for web (API host)
     var.database_host != "unused" && var.database_name == "unused" ? {
+      "configmap.data.port"    = tostring(var.app_port)
       "configmap.data.apiHost" = var.database_host
     } : {},
     # ConfigMap data for mysql
