@@ -284,6 +284,7 @@ jobs:
             -var="namespace=nodejs" \
             -var="create_namespace=false" \
             -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=web" \
             -var="replicas=${{ env.REPLICAS }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/web" \
             -var="image_tag=${{ env.IMAGE_TAG }}" \
@@ -425,6 +426,7 @@ jobs:
             -var="namespace=nodejs" \
             -var="create_namespace=false" \
             -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=web" \
             -var="replicas=${{ env.REPLICAS }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/web" \
             -var="image_tag=${{ env.IMAGE_TAG }}" \
