@@ -1,5 +1,4 @@
-namespace:
-  name: nodejs
+environment: dev
 
 deployment:
   name: api

@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: {{ .Values.statefulset.name }}
-  namespace: {{ .Values.namespace.name }}
   labels:
     app: {{ .Chart.Name }}
     environment: {{ .Values.environment }}

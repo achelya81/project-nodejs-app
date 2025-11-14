@@ -1,8 +1,5 @@
 environment: dev
 
-namespace:
-  name: nodejs
-
 statefulset:
   name: mysql
   replicas: 1
