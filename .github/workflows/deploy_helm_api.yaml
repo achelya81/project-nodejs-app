@@ -330,7 +330,7 @@ jobs:
             -var="database_port=${{ inputs.database_port }}" \
             -var="database_user=${{ inputs.database_user }}" \
             -var="database_password=${{ inputs.database_password }}" \
-            -var="mysql_root_password=" \
+            -var="mysql_root_password=unused" \
             -out=tfplan
           echo "✅ Terraform plan created"
 
@@ -463,7 +463,7 @@ jobs:
             -var="database_port=${{ inputs.database_port }}" \
             -var="database_user=${{ inputs.database_user }}" \
             -var="database_password=${{ inputs.database_password }}" \
-            -var="mysql_root_password="
+            -var="mysql_root_password=unused"
           echo "✅ Terraform destroyed successfully"
 
       - name: Clean Terraform State on Destroy Error

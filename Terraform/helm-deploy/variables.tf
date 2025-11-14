@@ -167,7 +167,7 @@ variable "database_password" {
 variable "mysql_root_password" {
   description = "MySQL root password (for mysql deployment only)"
   type        = string
-  default     = ""
+  default     = "unused"
   sensitive   = true
 }
 

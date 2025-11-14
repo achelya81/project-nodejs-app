@@ -39,23 +39,6 @@ provider "helm" {
   }
 }
 
-# Determine if this is a MySQL deployment
-locals {
-  is_mysql = var.database_host == "unused"
-  
-  # Prepare sensitive values based on deployment type
-  mysql_secrets = {
-    "secret.data.rootPassword" = var.mysql_root_password != "" ? var.mysql_root_password : var.database_password
-    "secret.data.user"         = var.database_user
-    "secret.data.password"     = var.database_password
-  }
-  
-  app_secrets = {
-    "secret.data.dbUser"     = var.database_user
-    "secret.data.dbPassword" = var.database_password
-  }
-}
-
 # Deploy Helm chart (api, web, or mysql)
 module "app_helm" {
   source = "../modules/helm"
@@ -125,8 +108,17 @@ module "app_helm" {
     }
   )
 
-  # Sensitive values - use locals to avoid conditional issues
-  sensitive_values = local.is_mysql ? local.mysql_secrets : local.app_secrets
+  # Pass all possible sensitive values - Helm charts will use what they need
+  # This avoids conditionals with sensitive values which cause Terraform crashes
+  sensitive_values = {
+    # MySQL secret keys
+    "secret.data.rootPassword" = var.mysql_root_password
+    "secret.data.user"         = var.database_user
+    "secret.data.password"     = var.database_password
+    # API/Web secret keys
+    "secret.data.dbUser"       = var.database_user
+    "secret.data.dbPassword"   = var.database_password
+  }
 
   wait          = var.wait
   timeout       = var.timeout
