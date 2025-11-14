@@ -174,60 +174,88 @@ jobs:
           echo "Cleaning Up Existing Deployments"
           echo "=========================================="
           echo ""
-          echo "⚠️ Scaling down existing deployments to free up cluster capacity..."
+          echo "Current pods in namespace:"
+          kubectl get pods -n ${{ env.NAMESPACE }} -o wide || echo "No pods found"
           echo ""
           
-          # Check if deployments exist
-          if kubectl get deployment api -n ${{ env.NAMESPACE }} 2>/dev/null; then
-            echo "Scaling down API deployment..."
-            kubectl scale deployment api -n ${{ env.NAMESPACE }} --replicas=0
-          fi
+          echo "⚠️ Deleting existing deployments to free up cluster capacity..."
+          echo ""
           
-          if kubectl get deployment web -n ${{ env.NAMESPACE }} 2>/dev/null; then
-            echo "Scaling down Web deployment..."
-            kubectl scale deployment web -n ${{ env.NAMESPACE }} --replicas=0
-          fi
-          
-          if kubectl get statefulset mysql -n ${{ env.NAMESPACE }} 2>/dev/null; then
-            echo "Scaling down MySQL statefulset..."
-            kubectl scale statefulset mysql -n ${{ env.NAMESPACE }} --replicas=0
-          fi
+          # Delete deployments completely (faster than scaling to 0)
+          kubectl delete deployment api web -n ${{ env.NAMESPACE }} --ignore-not-found=true --wait=false
+          kubectl delete statefulset mysql -n ${{ env.NAMESPACE }} --ignore-not-found=true --wait=false
           
           echo ""
           echo "Waiting for pods to terminate..."
-          sleep 10
+          sleep 20
           
+          # Force delete any remaining pods
+          kubectl delete pods -n ${{ env.NAMESPACE }} --all --grace-period=0 --force 2>/dev/null || true
+          
+          echo ""
+          echo "Remaining pods:"
+          kubectl get pods -n ${{ env.NAMESPACE }} || echo "No pods remaining"
+          
+          echo ""
           echo "✅ Cleanup complete - cluster capacity freed"
 
-      - name: Check and Install EBS CSI Driver
+      - name: Fix EBS CSI Driver
         if: inputs.action == 'deploy'
         run: |
           echo "=========================================="
-          echo "Checking EBS CSI Driver"
+          echo "Fixing EBS CSI Driver"
           echo "=========================================="
           
-          if kubectl get pods -n kube-system | grep -q ebs-csi; then
-            echo "✅ EBS CSI driver is already installed"
+          # Check current status
+          echo "Current EBS CSI pods:"
+          kubectl get pods -n kube-system | grep ebs-csi || echo "Not found"
+          echo ""
+          
+          # Get the EBS CSI driver IAM role ARN
+          ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${{ inputs.cluster_name }}-ebs-csi-driver"
+          
+          echo "EBS CSI Driver IAM Role: $EBS_ROLE_ARN"
+          echo ""
+          
+          # Check if role exists
+          if aws iam get-role --role-name "${{ inputs.cluster_name }}-ebs-csi-driver" 2>/dev/null; then
+            echo "✅ IAM role exists"
           else
-            echo "⚠️ EBS CSI driver not found - installing..."
-            echo ""
-            
-            # Install EBS CSI driver using EKS add-on
-            echo "Installing EBS CSI driver as EKS add-on..."
-            aws eks create-addon \
-              --cluster-name ${{ inputs.cluster_name }} \
-              --addon-name aws-ebs-csi-driver \
-              --region ${{ inputs.region }} 2>&1 || echo "Add-on may already exist or installation in progress"
-            
-            echo ""
-            echo "Waiting for EBS CSI driver to be ready..."
-            sleep 30
-            
-            # Check if it's running
-            kubectl get pods -n kube-system | grep ebs-csi || echo "Still deploying..."
-            
-            echo "✅ EBS CSI driver installation initiated"
+            echo "❌ IAM role not found - it should have been created by Terraform"
+            echo "You may need to run the create_cluster workflow first"
           fi
+          echo ""
+          
+          # Delete existing broken EBS CSI addon
+          echo "Removing broken EBS CSI addon..."
+          aws eks delete-addon \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --addon-name aws-ebs-csi-driver \
+            --region ${{ inputs.region }} 2>/dev/null || echo "Addon not found or already deleted"
+          
+          echo "Waiting for addon to be removed..."
+          sleep 30
+          
+          # Reinstall with proper IAM role
+          echo ""
+          echo "Installing EBS CSI driver with IAM role..."
+          aws eks create-addon \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --addon-name aws-ebs-csi-driver \
+            --service-account-role-arn "$EBS_ROLE_ARN" \
+            --region ${{ inputs.region }}
+          
+          echo ""
+          echo "Waiting for EBS CSI driver to be ready..."
+          sleep 45
+          
+          echo ""
+          echo "EBS CSI Driver status:"
+          kubectl get pods -n kube-system | grep ebs-csi
+          
+          echo ""
+          echo "✅ EBS CSI driver configured with IAM role"
 
       - name: Check Cluster Capacity
         if: inputs.action == 'deploy'
