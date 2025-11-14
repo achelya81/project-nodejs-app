@@ -51,8 +51,7 @@ module "app_helm" {
   # Dynamically build values based on what's provided
   values = merge(
     {
-      "environment"    = var.environment
-      "namespace.name" = var.namespace
+      "environment" = var.environment
     },
     # Deployment values (for api/web)
     var.deployment_name != "" ? {
