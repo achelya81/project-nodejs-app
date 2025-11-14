@@ -1,0 +1,559 @@
+name: Deploy Full Stack (MySQL + API + Web)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - deploy
+          - destroy
+        default: deploy
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      cluster_name:
+        description: "EKS cluster name"
+        required: true
+        type: string
+        default: "my-eks-cluster"
+      s3_bucket_name:
+        description: "S3 bucket for Terraform state"
+        required: false
+        type: string
+        default: "super-unique-s3-bucket-name-777"
+
+env:
+  TF_DIR: './Terraform/helm-deploy'
+  ENVIRONMENT: 'dev'
+  IMAGE_TAG: 'latest'
+  NAMESPACE: 'nodejs'
+  # MySQL Configuration
+  MYSQL_DATABASE: 'myapp'
+  MYSQL_ROOT_PASSWORD: 'rootpassword'
+  MYSQL_USER: 'appuser'
+  MYSQL_PASSWORD: 'apppassword'
+  # API Configuration
+  API_REPLICAS: '1'
+  API_PORT: '3000'
+  # Web Configuration
+  WEB_REPLICAS: '1'
+  WEB_PORT: '3000'
+
+jobs:
+  deploy-full-stack:
+    name: Deploy Full Stack
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-FullStackDeploy-${{ github.run_id }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "✅ AWS Account: $ACCOUNT_ID"
+
+      - name: Verify EKS Cluster
+        run: |
+          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
+            echo "✅ EKS cluster found"
+          else
+            echo "❌ EKS cluster not found"
+            exit 1
+          fi
+
+      - name: Get Runner IP and Setup Access
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          echo "✅ Runner IP: $RUNNER_IP"
+          
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json | jq -c .)
+          echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
+          
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
+          aws eks update-cluster-config \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
+          aws eks wait cluster-active \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }}
+          echo "✅ Cluster access updated"
+
+      - name: Create EKS Access Entry
+        continue-on-error: true
+        run: |
+          ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
+          aws eks create-access-entry \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --type STANDARD \
+            --region ${{ inputs.region }} 2>/dev/null || echo "Access entry exists"
+          aws eks associate-access-policy \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+            --access-scope type=cluster \
+            --region ${{ inputs.region }} 2>/dev/null || true
+
+      - name: Setup S3 Bucket
+        id: bucket_name
+        run: |
+          BUCKET_NAME="${{ inputs.s3_bucket_name }}"
+          echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
+          
+          if ! aws s3api head-bucket --bucket "$BUCKET_NAME" 2>/dev/null; then
+            echo "Creating S3 bucket..."
+            if [ "${{ inputs.region }}" = "us-east-1" ]; then
+              aws s3api create-bucket --bucket "$BUCKET_NAME" --region ${{ inputs.region }}
+            else
+              aws s3api create-bucket --bucket "$BUCKET_NAME" --region ${{ inputs.region }} \
+                --create-bucket-configuration LocationConstraint=${{ inputs.region }}
+            fi
+            aws s3api put-bucket-versioning --bucket "$BUCKET_NAME" --versioning-configuration Status=Enabled
+            aws s3api put-bucket-encryption --bucket "$BUCKET_NAME" \
+              --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+          fi
+          echo "✅ S3 bucket ready"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+          terraform_wrapper: false
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "✅ kubectl configured"
+
+      - name: Create Namespace
+        if: inputs.action == 'deploy'
+        run: |
+          kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || echo "Namespace exists"
+          kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-name- --overwrite 2>/dev/null || true
+          kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
+          echo "✅ Namespace ready"
+
+      # ==========================================
+      # DEPLOY MYSQL
+      # ==========================================
+      - name: Deploy MySQL
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          echo "=========================================="
+          echo "Deploying MySQL Database"
+          echo "=========================================="
+          
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/mysql/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          
+          terraform apply -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=mysql" \
+            -var="chart_path=../../Kubernetes-Helm/mysql" \
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=" \
+            -var="replicas=1" \
+            -var="image_repository=mysql" \
+            -var="image_tag=8.0" \
+            -var="container_port=3306" \
+            -var="service_name=mysql-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=3306" \
+            -var="service_target_port=3306" \
+            -var="ingress_name=unused" \
+            -var="ingress_class=unused" \
+            -var="ingress_path=unused" \
+            -var="configmap_name=mysql-config" \
+            -var="secret_name=mysql-secret" \
+            -var="app_port=3306" \
+            -var="database_name=${{ env.MYSQL_DATABASE }}" \
+            -var="database_host=unused" \
+            -var="database_port=3306" \
+            -var="database_user=${{ env.MYSQL_USER }}" \
+            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
+            -var="mysql_root_password=${{ env.MYSQL_ROOT_PASSWORD }}"
+          
+          echo "✅ MySQL deployed"
+
+      - name: Wait for MySQL
+        if: inputs.action == 'deploy'
+        run: |
+          echo "Waiting for MySQL to be ready..."
+          kubectl rollout status statefulset/mysql -n ${{ env.NAMESPACE }} --timeout=3m
+          echo "✅ MySQL is ready"
+
+      # ==========================================
+      # DEPLOY API
+      # ==========================================
+      - name: Deploy API
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          echo "=========================================="
+          echo "Deploying API Application"
+          echo "=========================================="
+          
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/api/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          
+          terraform apply -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=api" \
+            -var="chart_path=../../Kubernetes-Helm/api" \
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=api" \
+            -var="replicas=${{ env.API_REPLICAS }}" \
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
+            -var="image_tag=${{ env.IMAGE_TAG }}" \
+            -var="container_port=${{ env.API_PORT }}" \
+            -var="service_name=api-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=80" \
+            -var="service_target_port=${{ env.API_PORT }}" \
+            -var="ingress_name=api-ingress" \
+            -var="ingress_class=alb" \
+            -var="ingress_path=/api" \
+            -var="configmap_name=api-config" \
+            -var="secret_name=api-secret" \
+            -var="app_port=${{ env.API_PORT }}" \
+            -var="database_name=${{ env.MYSQL_DATABASE }}" \
+            -var="database_host=mysql-service.${{ env.NAMESPACE }}.svc.cluster.local" \
+            -var="database_port=3306" \
+            -var="database_user=${{ env.MYSQL_USER }}" \
+            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
+            -var="mysql_root_password=unused"
+          
+          echo "✅ API deployed"
+
+      - name: Wait for API
+        if: inputs.action == 'deploy'
+        run: |
+          echo "Waiting for API to be ready..."
+          kubectl rollout status deployment/api -n ${{ env.NAMESPACE }} --timeout=3m
+          echo "✅ API is ready"
+
+      # ==========================================
+      # DEPLOY WEB
+      # ==========================================
+      - name: Deploy Web
+        if: inputs.action == 'deploy'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          echo "=========================================="
+          echo "Deploying Web Application"
+          echo "=========================================="
+          
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/web/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          
+          terraform apply -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=web" \
+            -var="chart_path=../../Kubernetes-Helm/web" \
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=web" \
+            -var="replicas=${{ env.WEB_REPLICAS }}" \
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/web" \
+            -var="image_tag=${{ env.IMAGE_TAG }}" \
+            -var="container_port=${{ env.WEB_PORT }}" \
+            -var="service_name=web-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=80" \
+            -var="service_target_port=${{ env.WEB_PORT }}" \
+            -var="ingress_name=web-ingress" \
+            -var="ingress_class=alb" \
+            -var="ingress_path=/" \
+            -var="configmap_name=web-config" \
+            -var="secret_name=web-secret" \
+            -var="app_port=${{ env.WEB_PORT }}" \
+            -var="database_name=unused" \
+            -var="database_host=http://api-service.${{ env.NAMESPACE }}.svc.cluster.local" \
+            -var="database_port=unused" \
+            -var="database_user=unused" \
+            -var="database_password=unused" \
+            -var="mysql_root_password=unused"
+          
+          echo "✅ Web deployed"
+
+      - name: Wait for Web
+        if: inputs.action == 'deploy'
+        run: |
+          echo "Waiting for Web to be ready..."
+          kubectl rollout status deployment/web -n ${{ env.NAMESPACE }} --timeout=3m
+          echo "✅ Web is ready"
+
+      # ==========================================
+      # DESTROY (Reverse Order)
+      # ==========================================
+      - name: Destroy Web
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        run: |
+          echo "Destroying Web..."
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/web/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          
+          terraform destroy -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=web" \
+            -var="chart_path=../../Kubernetes-Helm/web" \
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=web" \
+            -var="replicas=${{ env.WEB_REPLICAS }}" \
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/web" \
+            -var="image_tag=${{ env.IMAGE_TAG }}" \
+            -var="container_port=${{ env.WEB_PORT }}" \
+            -var="service_name=web-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=80" \
+            -var="service_target_port=${{ env.WEB_PORT }}" \
+            -var="ingress_name=web-ingress" \
+            -var="ingress_class=alb" \
+            -var="ingress_path=/" \
+            -var="configmap_name=web-config" \
+            -var="secret_name=web-secret" \
+            -var="app_port=${{ env.WEB_PORT }}" \
+            -var="database_name=unused" \
+            -var="database_host=http://api-service.${{ env.NAMESPACE }}.svc.cluster.local" \
+            -var="database_port=unused" \
+            -var="database_user=unused" \
+            -var="database_password=unused" \
+            -var="mysql_root_password=unused"
+
+      - name: Destroy API
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        run: |
+          echo "Destroying API..."
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/api/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          
+          terraform destroy -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=api" \
+            -var="chart_path=../../Kubernetes-Helm/api" \
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=api" \
+            -var="replicas=${{ env.API_REPLICAS }}" \
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
+            -var="image_tag=${{ env.IMAGE_TAG }}" \
+            -var="container_port=${{ env.API_PORT }}" \
+            -var="service_name=api-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=80" \
+            -var="service_target_port=${{ env.API_PORT }}" \
+            -var="ingress_name=api-ingress" \
+            -var="ingress_class=alb" \
+            -var="ingress_path=/api" \
+            -var="configmap_name=api-config" \
+            -var="secret_name=api-secret" \
+            -var="app_port=${{ env.API_PORT }}" \
+            -var="database_name=${{ env.MYSQL_DATABASE }}" \
+            -var="database_host=mysql-service.${{ env.NAMESPACE }}.svc.cluster.local" \
+            -var="database_port=3306" \
+            -var="database_user=${{ env.MYSQL_USER }}" \
+            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
+            -var="mysql_root_password=unused"
+
+      - name: Destroy MySQL
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_DIR }}
+        continue-on-error: true
+        run: |
+          echo "Destroying MySQL..."
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
+            -backend-config="key=helm-deploy/mysql/terraform.tfstate" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="encrypt=true"
+          
+          terraform destroy -auto-approve \
+            -var="region=${{ inputs.region }}" \
+            -var="cluster_name=${{ inputs.cluster_name }}" \
+            -var="release_name=mysql" \
+            -var="chart_path=../../Kubernetes-Helm/mysql" \
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="create_namespace=false" \
+            -var="environment=${{ env.ENVIRONMENT }}" \
+            -var="deployment_name=" \
+            -var="replicas=1" \
+            -var="image_repository=mysql" \
+            -var="image_tag=8.0" \
+            -var="container_port=3306" \
+            -var="service_name=mysql-service" \
+            -var="service_type=ClusterIP" \
+            -var="service_port=3306" \
+            -var="service_target_port=3306" \
+            -var="ingress_name=unused" \
+            -var="ingress_class=unused" \
+            -var="ingress_path=unused" \
+            -var="configmap_name=mysql-config" \
+            -var="secret_name=mysql-secret" \
+            -var="app_port=3306" \
+            -var="database_name=${{ env.MYSQL_DATABASE }}" \
+            -var="database_host=unused" \
+            -var="database_port=3306" \
+            -var="database_user=${{ env.MYSQL_USER }}" \
+            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
+            -var="mysql_root_password=${{ env.MYSQL_ROOT_PASSWORD }}"
+
+      - name: Clean Up PVCs
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          kubectl delete pvc -n ${{ env.NAMESPACE }} -l app=mysql --ignore-not-found=true
+          echo "✅ PVCs cleaned up"
+
+      # ==========================================
+      # VERIFICATION & SUMMARY
+      # ==========================================
+      - name: Verify Deployment
+        if: inputs.action == 'deploy'
+        run: |
+          echo "=========================================="
+          echo "Full Stack Deployment Status"
+          echo "=========================================="
+          echo ""
+          kubectl get all -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "Ingresses:"
+          kubectl get ingress -n ${{ env.NAMESPACE }}
+
+      - name: Get Ingress URLs
+        if: inputs.action == 'deploy'
+        id: ingress_urls
+        continue-on-error: true
+        run: |
+          sleep 30
+          API_URL=$(kubectl get ingress api-ingress -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          WEB_URL=$(kubectl get ingress web-ingress -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          
+          echo "api_url=$API_URL" >> $GITHUB_OUTPUT
+          echo "web_url=$WEB_URL" >> $GITHUB_OUTPUT
+
+      - name: Deployment Summary
+        if: inputs.action == 'deploy'
+        run: |
+          echo "### 🚀 Full Stack Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Applications" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **MySQL** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **API** (Deployment, ${{ env.API_REPLICAS }} replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Web** (Deployment, ${{ env.WEB_REPLICAS }} replica)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          API_URL="${{ steps.ingress_urls.outputs.api_url }}"
+          WEB_URL="${{ steps.ingress_urls.outputs.web_url }}"
+          
+          if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
+            echo "#### 🌐 Access URLs" >> $GITHUB_STEP_SUMMARY
+            echo "**Web:** http://$WEB_URL/" >> $GITHUB_STEP_SUMMARY
+            echo "**API:** http://$API_URL/api" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "#### ⏳ ALB Provisioning" >> $GITHUB_STEP_SUMMARY
+            echo "Load balancers are being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Useful Commands" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "# View all resources" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get all -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# View logs" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl logs -n ${{ env.NAMESPACE }} -l app=api --tail=50" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl logs -n ${{ env.NAMESPACE }} -l app=web --tail=50" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl logs -n ${{ env.NAMESPACE }} -l app=mysql --tail=50" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Destroy Summary
+        if: inputs.action == 'destroy'
+        run: |
+          echo "### 🗑️ Full Stack Destroyed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All applications have been removed from the cluster." >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore Original CIDRs
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f /tmp/original_cidrs.json ]; then
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            aws eks update-cluster-config \
+              --name ${{ inputs.cluster_name }} \
+              --region ${{ inputs.region }} \
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
+            echo "✅ CIDRs restored"
+          fi
