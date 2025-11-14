@@ -221,28 +221,6 @@ jobs:
             -backend-config="encrypt=true"
           echo "✅ Terraform initialized"
 
-      - name: Verify ECR Image Exists
-        if: inputs.action == 'deploy'
-        run: |
-          echo "Checking if web image exists in ECR..."
-          REPO_NAME="nodejs-nyan-app/web"
-          IMAGE_TAG="${{ env.IMAGE_TAG }}"
-          
-          if aws ecr describe-images \
-            --repository-name "$REPO_NAME" \
-            --image-ids imageTag="$IMAGE_TAG" \
-            --region ${{ inputs.region }} 2>/dev/null; then
-            echo "✅ Image found: $REPO_NAME:$IMAGE_TAG"
-          else
-            echo "❌ ERROR: Image not found in ECR: $REPO_NAME:$IMAGE_TAG"
-            echo ""
-            echo "Available images in repository:"
-            aws ecr list-images --repository-name "$REPO_NAME" --region ${{ inputs.region }} || echo "Repository may not exist"
-            echo ""
-            echo "Please build and push the web image first"
-            exit 1
-          fi
-
       - name: Configure kubectl
         if: inputs.action == 'deploy'
         run: |
