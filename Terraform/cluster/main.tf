@@ -32,7 +32,7 @@ module "vpc" {
 
 # IAM Roles Module (Basic roles without OIDC)
 module "iam_roles_basic" {
-  source = "../modules/iam_roles"
+  source = "../modules/iam-roles"
 
   cluster_name = var.cluster_name
   tags         = local.common_tags
@@ -68,3 +68,5 @@ module "eks" {
     module.iam_roles_basic
   ]
 }
+
+
