@@ -1,4 +1,4 @@
-name: X Deploy ALL
+name: Deploy NodeJS app with Helm
 
 on:
   workflow_dispatch:
