@@ -1,4 +1,4 @@
-name: Setup GitHub Actions OIDC for AWS Infra
+name: Setup GitHub Actions OIDC for AWS
 
 on:
   workflow_dispatch:
@@ -34,7 +34,7 @@ on:
 
 
 env:
-  WORKING_DIR: './Terraform/github-oidc'
+  WORKING_DIR: './Terraform/github-oidc-policy'
 
 jobs:
   setup-oidc:

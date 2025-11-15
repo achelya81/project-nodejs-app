@@ -29,7 +29,7 @@ on:
         default: us-east-1
 
 env:
-  WORKING_DIR: './Terraform/backend_bucket'
+  WORKING_DIR: './Terraform/backend-bucket'
 
 jobs:
   create-bucket:
@@ -48,7 +48,7 @@ jobs:
         id: aws-creds
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformToS3bucket
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
           role-session-name: GitHubActions-CreateS3Bucket-${{ github.run_id }}
           aws-region: ${{ inputs.region }}
 
@@ -62,7 +62,7 @@ jobs:
           echo ""
           aws sts get-caller-identity
           echo ""
-          echo "Role: Role-GitHubActionsTerraformToS3bucket"
+          echo "Role: Role-GitHubActionsTerraformEKSInfra"
           echo "Session: GitHubActions-CreateS3Bucket-${{ github.run_id }}"
           echo "Repository: ${{ github.repository }}"
           echo "Actor: ${{ github.actor }}"
@@ -269,6 +269,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Authentication:**" >> $GITHUB_STEP_SUMMARY
           echo "- 🔐 OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
+          echo "- 🎯 Role: \`Role-GitHubActionsTerraformEKSInfra\`" >> $GITHUB_STEP_SUMMARY
           echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Output Bucket Info
@@ -289,6 +290,6 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Authentication:**" >> $GITHUB_STEP_SUMMARY
           echo "- 🔐 OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
-          echo "- 🎯 Role: \`Role-GitHubActionsTerraformToS3bucket\`" >> $GITHUB_STEP_SUMMARY
+          echo "- 🎯 Role: \`Role-GitHubActionsTerraformEKSInfra\`" >> $GITHUB_STEP_SUMMARY
           echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- 📦 Repository: \`${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
