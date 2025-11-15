@@ -53,7 +53,4 @@ module "app_helm" {
     "deployment.image.repository" = var.image_repository
     "deployment.image.tag"        = var.image_tag
   } : {}
-
-  # No sensitive values needed - charts use their own defaults
-  sensitive_values = {}
 }

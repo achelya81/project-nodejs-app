@@ -22,15 +22,6 @@ resource "helm_release" "app" {
     }
   }
 
-  # Override sensitive values if provided
-  dynamic "set_sensitive" {
-    for_each = var.sensitive_values
-    content {
-      name  = set_sensitive.key
-      value = tostring(set_sensitive.value)
-    }
-  }
-
   # Helm operation settings
   wait            = true
   timeout         = 300
