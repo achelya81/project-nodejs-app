@@ -22,9 +22,9 @@ resource "helm_release" "app" {
     }
   }
 
-  # Override sensitive values if provided
+  # Override sensitive values if provided (only if map is not empty)
   dynamic "set_sensitive" {
-    for_each = var.sensitive_values
+    for_each = length(var.sensitive_values) > 0 ? var.sensitive_values : {}
     content {
       name  = set_sensitive.key
       value = tostring(set_sensitive.value)
