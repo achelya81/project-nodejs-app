@@ -13,6 +13,7 @@ resource "helm_release" "app" {
   namespace        = var.namespace
   create_namespace = var.create_namespace
 
+  # Override specific values if provided
   dynamic "set" {
     for_each = var.values
     content {
@@ -21,20 +22,20 @@ resource "helm_release" "app" {
     }
   }
 
+  # Override sensitive values if provided
   dynamic "set_sensitive" {
-    for_each = nonsensitive(var.sensitive_values)
+    for_each = var.sensitive_values
     content {
       name  = set_sensitive.key
       value = tostring(set_sensitive.value)
     }
   }
 
-  wait             = var.wait
-  timeout          = var.timeout
-  force_update     = var.force_update
-  recreate_pods    = var.recreate_pods
-  cleanup_on_fail  = true
-  atomic           = false
-  replace          = false
-  max_history      = 10
+  # Helm operation settings
+  wait            = true
+  timeout         = 300
+  cleanup_on_fail = true
+  atomic          = false
+  replace         = false
+  max_history     = 10
 }

@@ -4,7 +4,7 @@ deployment:
   name: web
   replicas: 2
   image: 
-    repository: 841740285950.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web
+    repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/web
     tag: "latest"
   containerPort: 3000
 

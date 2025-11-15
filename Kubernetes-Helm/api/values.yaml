@@ -4,7 +4,7 @@ deployment:
   name: api
   replicas: 2
   image: 
-    repository: 841740285950.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api
+    repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/api
     tag: "latest"
   containerPort: 3000
 

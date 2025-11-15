@@ -35,20 +35,9 @@ on:
 
 env:
   TF_DIR: './Terraform/helm-deploy'
-  ENVIRONMENT: 'dev'
-  IMAGE_TAG: 'latest'
   NAMESPACE: 'nodejs'
-  # MySQL Configuration
-  MYSQL_DATABASE: 'myapp'
-  MYSQL_ROOT_PASSWORD: 'rootpassword'
-  MYSQL_USER: 'appuser'
-  MYSQL_PASSWORD: 'apppassword'
-  # API Configuration
-  API_REPLICAS: '1'
-  API_PORT: '3000'
-  # Web Configuration
-  WEB_REPLICAS: '1'
-  WEB_PORT: '3000'
+  IMAGE_TAG: 'latest'
+  ECR_REPO_PREFIX: 'nodejs-nyan-app'
 
 jobs:
   deploy-full-stack:
@@ -179,9 +168,6 @@ jobs:
           echo ""
           
           echo "⚠️ Deleting existing deployments to free up cluster capacity..."
-          echo ""
-          
-          # Delete deployments completely (faster than scaling to 0)
           kubectl delete deployment api web -n ${{ env.NAMESPACE }} --ignore-not-found=true --wait=false
           kubectl delete statefulset mysql -n ${{ env.NAMESPACE }} --ignore-not-found=true --wait=false
           
@@ -189,13 +175,11 @@ jobs:
           echo "Waiting for pods to terminate..."
           sleep 20
           
-          # Force delete any remaining pods
           kubectl delete pods -n ${{ env.NAMESPACE }} --all --grace-period=0 --force 2>/dev/null || true
           
           echo ""
           echo "Remaining pods:"
           kubectl get pods -n ${{ env.NAMESPACE }} || echo "No pods remaining"
-          
           echo ""
           echo "✅ Cleanup complete - cluster capacity freed"
 
@@ -206,19 +190,16 @@ jobs:
           echo "Fixing EBS CSI Driver"
           echo "=========================================="
           
-          # Check current status
           echo "Current EBS CSI pods:"
           kubectl get pods -n kube-system | grep ebs-csi || echo "Not found"
           echo ""
           
-          # Get the EBS CSI driver IAM role ARN
           ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
           EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${{ inputs.cluster_name }}-ebs-csi-driver"
           
           echo "EBS CSI Driver IAM Role: $EBS_ROLE_ARN"
           echo ""
           
-          # Check if role exists
           if aws iam get-role --role-name "${{ inputs.cluster_name }}-ebs-csi-driver" 2>/dev/null; then
             echo "✅ IAM role exists"
           else
@@ -227,7 +208,6 @@ jobs:
           fi
           echo ""
           
-          # Delete existing broken EBS CSI addon
           echo "Removing broken EBS CSI addon..."
           aws eks delete-addon \
             --cluster-name ${{ inputs.cluster_name }} \
@@ -237,7 +217,6 @@ jobs:
           echo "Waiting for addon to be removed..."
           sleep 30
           
-          # Reinstall with proper IAM role
           echo ""
           echo "Installing EBS CSI driver with IAM role..."
           aws eks create-addon \
@@ -279,7 +258,7 @@ jobs:
           echo "⚠️ NOTE: If cluster is full, deployment will fail"
 
       # ==========================================
-      # DEPLOY MYSQL
+      # DEPLOY APPLICATIONS
       # ==========================================
       - name: Deploy MySQL
         if: inputs.action == 'deploy'
@@ -302,30 +281,7 @@ jobs:
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="release_name=mysql" \
             -var="chart_path=../../Kubernetes-Helm/mysql" \
-            -var="namespace=${{ env.NAMESPACE }}" \
-            -var="create_namespace=false" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="deployment_name=" \
-            -var="replicas=1" \
-            -var="image_repository=mysql" \
-            -var="image_tag=8.0" \
-            -var="container_port=3306" \
-            -var="service_name=mysql-service" \
-            -var="service_type=ClusterIP" \
-            -var="service_port=3306" \
-            -var="service_target_port=3306" \
-            -var="ingress_name=unused" \
-            -var="ingress_class=unused" \
-            -var="ingress_path=unused" \
-            -var="configmap_name=mysql-config" \
-            -var="secret_name=mysql-secret" \
-            -var="app_port=3306" \
-            -var="database_name=${{ env.MYSQL_DATABASE }}" \
-            -var="database_host=unused" \
-            -var="database_port=3306" \
-            -var="database_user=${{ env.MYSQL_USER }}" \
-            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
-            -var="mysql_root_password=${{ env.MYSQL_ROOT_PASSWORD }}"
+            -var="namespace=${{ env.NAMESPACE }}"
           
           echo "✅ MySQL deployed"
 
@@ -380,9 +336,6 @@ jobs:
           kubectl rollout status statefulset/mysql -n ${{ env.NAMESPACE }} --timeout=3m
           echo "✅ MySQL is ready"
 
-      # ==========================================
-      # DEPLOY API
-      # ==========================================
       - name: Deploy API
         if: inputs.action == 'deploy'
         working-directory: ${{ env.TF_DIR }}
@@ -403,29 +356,8 @@ jobs:
             -var="release_name=api" \
             -var="chart_path=../../Kubernetes-Helm/api" \
             -var="namespace=${{ env.NAMESPACE }}" \
-            -var="create_namespace=false" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="deployment_name=api" \
-            -var="replicas=${{ env.API_REPLICAS }}" \
-            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
-            -var="image_tag=${{ env.IMAGE_TAG }}" \
-            -var="container_port=${{ env.API_PORT }}" \
-            -var="service_name=api-service" \
-            -var="service_type=ClusterIP" \
-            -var="service_port=80" \
-            -var="service_target_port=${{ env.API_PORT }}" \
-            -var="ingress_name=api-ingress" \
-            -var="ingress_class=alb" \
-            -var="ingress_path=/api" \
-            -var="configmap_name=api-config" \
-            -var="secret_name=api-secret" \
-            -var="app_port=${{ env.API_PORT }}" \
-            -var="database_name=${{ env.MYSQL_DATABASE }}" \
-            -var="database_host=mysql-service.${{ env.NAMESPACE }}.svc.cluster.local" \
-            -var="database_port=3306" \
-            -var="database_user=${{ env.MYSQL_USER }}" \
-            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
-            -var="mysql_root_password=unused"
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/api" \
+            -var="image_tag=${{ env.IMAGE_TAG }}"
           
           echo "✅ API deployed"
 
@@ -436,9 +368,6 @@ jobs:
           kubectl rollout status deployment/api -n ${{ env.NAMESPACE }} --timeout=3m
           echo "✅ API is ready"
 
-      # ==========================================
-      # DEPLOY WEB
-      # ==========================================
       - name: Deploy Web
         if: inputs.action == 'deploy'
         working-directory: ${{ env.TF_DIR }}
@@ -459,29 +388,8 @@ jobs:
             -var="release_name=web" \
             -var="chart_path=../../Kubernetes-Helm/web" \
             -var="namespace=${{ env.NAMESPACE }}" \
-            -var="create_namespace=false" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="deployment_name=web" \
-            -var="replicas=${{ env.WEB_REPLICAS }}" \
-            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/web" \
-            -var="image_tag=${{ env.IMAGE_TAG }}" \
-            -var="container_port=${{ env.WEB_PORT }}" \
-            -var="service_name=web-service" \
-            -var="service_type=ClusterIP" \
-            -var="service_port=80" \
-            -var="service_target_port=${{ env.WEB_PORT }}" \
-            -var="ingress_name=web-ingress" \
-            -var="ingress_class=alb" \
-            -var="ingress_path=/" \
-            -var="configmap_name=web-config" \
-            -var="secret_name=web-secret" \
-            -var="app_port=${{ env.WEB_PORT }}" \
-            -var="database_name=unused" \
-            -var="database_host=http://api-service.${{ env.NAMESPACE }}.svc.cluster.local" \
-            -var="database_port=unused" \
-            -var="database_user=unused" \
-            -var="database_password=unused" \
-            -var="mysql_root_password=unused"
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/web" \
+            -var="image_tag=${{ env.IMAGE_TAG }}"
           
           echo "✅ Web deployed"
 
@@ -513,29 +421,8 @@ jobs:
             -var="release_name=web" \
             -var="chart_path=../../Kubernetes-Helm/web" \
             -var="namespace=${{ env.NAMESPACE }}" \
-            -var="create_namespace=false" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="deployment_name=web" \
-            -var="replicas=${{ env.WEB_REPLICAS }}" \
-            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/web" \
-            -var="image_tag=${{ env.IMAGE_TAG }}" \
-            -var="container_port=${{ env.WEB_PORT }}" \
-            -var="service_name=web-service" \
-            -var="service_type=ClusterIP" \
-            -var="service_port=80" \
-            -var="service_target_port=${{ env.WEB_PORT }}" \
-            -var="ingress_name=web-ingress" \
-            -var="ingress_class=alb" \
-            -var="ingress_path=/" \
-            -var="configmap_name=web-config" \
-            -var="secret_name=web-secret" \
-            -var="app_port=${{ env.WEB_PORT }}" \
-            -var="database_name=unused" \
-            -var="database_host=http://api-service.${{ env.NAMESPACE }}.svc.cluster.local" \
-            -var="database_port=unused" \
-            -var="database_user=unused" \
-            -var="database_password=unused" \
-            -var="mysql_root_password=unused"
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/web" \
+            -var="image_tag=${{ env.IMAGE_TAG }}"
 
       - name: Destroy API
         if: inputs.action == 'destroy'
@@ -555,29 +442,8 @@ jobs:
             -var="release_name=api" \
             -var="chart_path=../../Kubernetes-Helm/api" \
             -var="namespace=${{ env.NAMESPACE }}" \
-            -var="create_namespace=false" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="deployment_name=api" \
-            -var="replicas=${{ env.API_REPLICAS }}" \
-            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/nodejs-nyan-app/api" \
-            -var="image_tag=${{ env.IMAGE_TAG }}" \
-            -var="container_port=${{ env.API_PORT }}" \
-            -var="service_name=api-service" \
-            -var="service_type=ClusterIP" \
-            -var="service_port=80" \
-            -var="service_target_port=${{ env.API_PORT }}" \
-            -var="ingress_name=api-ingress" \
-            -var="ingress_class=alb" \
-            -var="ingress_path=/api" \
-            -var="configmap_name=api-config" \
-            -var="secret_name=api-secret" \
-            -var="app_port=${{ env.API_PORT }}" \
-            -var="database_name=${{ env.MYSQL_DATABASE }}" \
-            -var="database_host=mysql-service.${{ env.NAMESPACE }}.svc.cluster.local" \
-            -var="database_port=3306" \
-            -var="database_user=${{ env.MYSQL_USER }}" \
-            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
-            -var="mysql_root_password=unused"
+            -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/api" \
+            -var="image_tag=${{ env.IMAGE_TAG }}"
 
       - name: Destroy MySQL
         if: inputs.action == 'destroy'
@@ -596,30 +462,7 @@ jobs:
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="release_name=mysql" \
             -var="chart_path=../../Kubernetes-Helm/mysql" \
-            -var="namespace=${{ env.NAMESPACE }}" \
-            -var="create_namespace=false" \
-            -var="environment=${{ env.ENVIRONMENT }}" \
-            -var="deployment_name=" \
-            -var="replicas=1" \
-            -var="image_repository=mysql" \
-            -var="image_tag=8.0" \
-            -var="container_port=3306" \
-            -var="service_name=mysql-service" \
-            -var="service_type=ClusterIP" \
-            -var="service_port=3306" \
-            -var="service_target_port=3306" \
-            -var="ingress_name=unused" \
-            -var="ingress_class=unused" \
-            -var="ingress_path=unused" \
-            -var="configmap_name=mysql-config" \
-            -var="secret_name=mysql-secret" \
-            -var="app_port=3306" \
-            -var="database_name=${{ env.MYSQL_DATABASE }}" \
-            -var="database_host=unused" \
-            -var="database_port=3306" \
-            -var="database_user=${{ env.MYSQL_USER }}" \
-            -var="database_password=${{ env.MYSQL_PASSWORD }}" \
-            -var="mysql_root_password=${{ env.MYSQL_ROOT_PASSWORD }}"
+            -var="namespace=${{ env.NAMESPACE }}"
 
       - name: Clean Up PVCs
         if: inputs.action == 'destroy'
@@ -672,12 +515,11 @@ jobs:
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ env.ENVIRONMENT }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Applications" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **MySQL** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **API** (Deployment, ${{ env.API_REPLICAS }} replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Web** (Deployment, ${{ env.WEB_REPLICAS }} replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **API** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Web** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
           API_URL="${{ steps.ingress_urls.outputs.api_url }}"

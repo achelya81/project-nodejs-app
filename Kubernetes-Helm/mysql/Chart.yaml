@@ -3,4 +3,4 @@ name: mysql
 description: A Helm chart for MySQL database
 type: application
 appVersion: "8.0"
-version: 0.0.1
+version: 0.0.2
