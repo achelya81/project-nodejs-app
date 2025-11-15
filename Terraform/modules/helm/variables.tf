@@ -28,7 +28,7 @@ variable "values" {
 
 variable "sensitive_values" {
   description = "Map of sensitive values to override in the Helm chart"
-  type        = map(string)
+  type        = map(any)
   default     = {}
   sensitive   = true
 }
