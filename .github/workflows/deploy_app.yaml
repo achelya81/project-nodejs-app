@@ -628,6 +628,14 @@ jobs:
           kubectl delete pvc -n ${{ env.NAMESPACE }} -l app=mysql --ignore-not-found=true
           echo "✅ PVCs cleaned up"
 
+      - name: Delete Namespace
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          echo "Deleting namespace ${{ env.NAMESPACE }}..."
+          kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
+          echo "✅ Namespace deleted - all Helm chart resources removed"
+
       # ==========================================
       # VERIFICATION & SUMMARY
       # ==========================================
