@@ -491,20 +491,30 @@ jobs:
           echo ""
           kubectl get all -n ${{ env.NAMESPACE }}
           echo ""
-          echo "Ingresses:"
-          kubectl get ingress -n ${{ env.NAMESPACE }}
+          echo "Services (LoadBalancers):"
+          kubectl get svc -n ${{ env.NAMESPACE }}
 
-      - name: Get Ingress URLs
+      - name: Get LoadBalancer URLs
         if: inputs.action == 'deploy'
-        id: ingress_urls
+        id: lb_urls
         continue-on-error: true
         run: |
-          sleep 30
-          API_URL=$(kubectl get ingress api-ingress -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
-          WEB_URL=$(kubectl get ingress web-ingress -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          echo "Waiting for LoadBalancers to be provisioned..."
+          sleep 60
+          
+          API_URL=$(kubectl get svc api-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          WEB_URL=$(kubectl get svc web-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
           
           echo "api_url=$API_URL" >> $GITHUB_OUTPUT
           echo "web_url=$WEB_URL" >> $GITHUB_OUTPUT
+          
+          echo ""
+          echo "=========================================="
+          echo "LoadBalancer URLs"
+          echo "=========================================="
+          echo "API:  http://$API_URL"
+          echo "Web:  http://$WEB_URL"
+          echo "=========================================="
 
       - name: Deployment Summary
         if: inputs.action == 'deploy'
@@ -522,16 +532,24 @@ jobs:
           echo "- ✅ **Web** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
-          API_URL="${{ steps.ingress_urls.outputs.api_url }}"
-          WEB_URL="${{ steps.ingress_urls.outputs.web_url }}"
+          API_URL="${{ steps.lb_urls.outputs.api_url }}"
+          WEB_URL="${{ steps.lb_urls.outputs.web_url }}"
           
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
-            echo "#### 🌐 Access URLs" >> $GITHUB_STEP_SUMMARY
-            echo "**Web:** http://$WEB_URL/" >> $GITHUB_STEP_SUMMARY
-            echo "**API:** http://$API_URL/api" >> $GITHUB_STEP_SUMMARY
+            echo "#### 🌐 Access URLs (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**Web Application:** [http://$WEB_URL](http://$WEB_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "**API Endpoint:** [http://$API_URL](http://$API_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Click the links above to access your applications from your browser!" >> $GITHUB_STEP_SUMMARY
           else
-            echo "#### ⏳ ALB Provisioning" >> $GITHUB_STEP_SUMMARY
-            echo "Load balancers are being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
+            echo "#### ⏳ LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
+            echo "AWS LoadBalancers are being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Run this command to get the URLs:" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+            echo "kubectl get svc -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           fi
           
           echo "" >> $GITHUB_STEP_SUMMARY

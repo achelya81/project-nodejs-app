@@ -10,14 +10,9 @@ deployment:
 
 service:
   name: api-service
-  type: ClusterIP
+  type: LoadBalancer
   port: 80
   targetPort: 3000
-
-ingress:
-  name: api-ingress
-  className: alb
-  path: /api
 
 configmap:
   name: api-config

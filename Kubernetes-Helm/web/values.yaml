@@ -10,14 +10,9 @@ deployment:
 
 service:
   name: web-service
-  type: ClusterIP
+  type: LoadBalancer
   port: 80
   targetPort: 3000
-
-ingress:
-  name: web-ingress
-  className: alb
-  path: /
 
 configmap:
   name: web-config
