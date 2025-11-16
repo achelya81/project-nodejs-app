@@ -27,6 +27,6 @@ secret:
     password: "apppassword"
 
 persistence:
-  enabled: false  # Temporarily disabled due to cluster capacity
+  enabled: true
   storageClass: "gp2"
   size: "10Gi"

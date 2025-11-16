@@ -190,51 +190,86 @@ jobs:
           echo "Fixing EBS CSI Driver"
           echo "=========================================="
           
-          echo "Current EBS CSI pods:"
-          kubectl get pods -n kube-system | grep ebs-csi || echo "Not found"
-          echo ""
-          
           ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
           EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${{ inputs.cluster_name }}-ebs-csi-driver"
           
           echo "EBS CSI Driver IAM Role: $EBS_ROLE_ARN"
-          echo ""
           
-          if aws iam get-role --role-name "${{ inputs.cluster_name }}-ebs-csi-driver" 2>/dev/null; then
-            echo "✅ IAM role exists"
-          else
+          if ! aws iam get-role --role-name "${{ inputs.cluster_name }}-ebs-csi-driver" 2>/dev/null; then
             echo "❌ IAM role not found - it should have been created by Terraform"
-            echo "You may need to run the create_cluster workflow first"
+            echo "You need to run the create_cluster workflow first"
+            exit 1
           fi
+          echo "✅ IAM role exists"
           echo ""
           
-          echo "Removing broken EBS CSI addon..."
-          aws eks delete-addon \
+          echo "Current EBS CSI addon status:"
+          ADDON_STATUS=$(aws eks describe-addon \
             --cluster-name ${{ inputs.cluster_name }} \
             --addon-name aws-ebs-csi-driver \
-            --region ${{ inputs.region }} 2>/dev/null || echo "Addon not found or already deleted"
+            --region ${{ inputs.region }} \
+            --query 'addon.status' \
+            --output text 2>/dev/null || echo "NOT_FOUND")
           
-          echo "Waiting for addon to be removed..."
-          sleep 30
+          echo "Status: $ADDON_STATUS"
+          echo ""
+          
+          if [ "$ADDON_STATUS" = "ACTIVE" ]; then
+            echo "✅ EBS CSI driver is already active"
+            kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
+          elif [ "$ADDON_STATUS" = "NOT_FOUND" ]; then
+            echo "Installing EBS CSI driver..."
+            aws eks create-addon \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --addon-name aws-ebs-csi-driver \
+              --service-account-role-arn "$EBS_ROLE_ARN" \
+              --region ${{ inputs.region }}
+            
+            echo "Waiting for EBS CSI driver to be ready..."
+            aws eks wait addon-active \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --addon-name aws-ebs-csi-driver \
+              --region ${{ inputs.region }}
+            echo "✅ EBS CSI driver installed"
+          else
+            echo "⚠️ EBS CSI driver in state: $ADDON_STATUS"
+            echo "Removing and reinstalling..."
+            aws eks delete-addon \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --addon-name aws-ebs-csi-driver \
+              --region ${{ inputs.region }}
+            
+            echo "Waiting for deletion..."
+            sleep 30
+            
+            aws eks create-addon \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --addon-name aws-ebs-csi-driver \
+              --service-account-role-arn "$EBS_ROLE_ARN" \
+              --region ${{ inputs.region }}
+            
+            aws eks wait addon-active \
+              --cluster-name ${{ inputs.cluster_name }} \
+              --addon-name aws-ebs-csi-driver \
+              --region ${{ inputs.region }}
+            echo "✅ EBS CSI driver reinstalled"
+          fi
           
           echo ""
-          echo "Installing EBS CSI driver with IAM role..."
-          aws eks create-addon \
-            --cluster-name ${{ inputs.cluster_name }} \
-            --addon-name aws-ebs-csi-driver \
-            --service-account-role-arn "$EBS_ROLE_ARN" \
-            --region ${{ inputs.region }}
+          echo "Final EBS CSI Driver status:"
+          kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
+          
+          # Verify controller pods are running
+          CONTROLLER_READY=$(kubectl get pods -n kube-system -l app=ebs-csi-controller -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' | grep -c "True" || echo "0")
+          if [ "$CONTROLLER_READY" -lt 2 ]; then
+            echo ""
+            echo "❌ EBS CSI controller pods are not ready"
+            kubectl describe pods -n kube-system -l app=ebs-csi-controller
+            exit 1
+          fi
           
           echo ""
-          echo "Waiting for EBS CSI driver to be ready..."
-          sleep 45
-          
-          echo ""
-          echo "EBS CSI Driver status:"
-          kubectl get pods -n kube-system | grep ebs-csi
-          
-          echo ""
-          echo "✅ EBS CSI driver configured with IAM role"
+          echo "✅ EBS CSI driver is fully operational"
 
       - name: Check Cluster Capacity
         if: inputs.action == 'deploy'
@@ -263,12 +298,17 @@ jobs:
       - name: Deploy MySQL
         if: inputs.action == 'deploy'
         working-directory: ${{ env.TF_DIR }}
-        continue-on-error: true
         id: mysql_deploy
         run: |
           echo "=========================================="
-          echo "Deploying MySQL Database"
+          echo "Deploying MySQL Database with Persistent Volume"
           echo "=========================================="
+          
+          # Clean up any existing broken MySQL deployment
+          echo "Cleaning up any existing MySQL resources..."
+          helm uninstall mysql -n ${{ env.NAMESPACE }} 2>/dev/null || echo "No existing release"
+          kubectl delete pvc -l app=mysql -n ${{ env.NAMESPACE }} --ignore-not-found=true
+          sleep 5
           
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
@@ -276,14 +316,16 @@ jobs:
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
+          # Force replace to ensure fresh deployment
           terraform apply -auto-approve \
+            -replace=module.app_helm.helm_release.app \
             -var="region=${{ inputs.region }}" \
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="release_name=mysql" \
             -var="chart_path=../../Kubernetes-Helm/mysql" \
             -var="namespace=${{ env.NAMESPACE }}"
           
-          echo "✅ MySQL deployed"
+          echo "✅ MySQL deployed with persistent storage"
 
       - name: Debug MySQL Deployment
         if: inputs.action == 'deploy' && always()
@@ -292,49 +334,86 @@ jobs:
           echo "=========================================="
           echo "MySQL Deployment Status"
           echo "=========================================="
-          kubectl get pods -n ${{ env.NAMESPACE }} -l app=mysql -o wide || true
+          echo ""
+          echo "Pods:"
+          kubectl get pods -n ${{ env.NAMESPACE }} -l app=mysql -o wide || echo "No pods found"
           echo ""
           echo "PersistentVolumeClaims:"
-          kubectl get pvc -n ${{ env.NAMESPACE }} || true
-          echo ""
-          echo "PVC Details:"
-          kubectl describe pvc -n ${{ env.NAMESPACE }} || true
-          echo ""
-          echo "Storage Classes:"
-          kubectl get storageclass || true
+          kubectl get pvc -n ${{ env.NAMESPACE }} || echo "No PVCs found"
           echo ""
           echo "PersistentVolumes:"
-          kubectl get pv || true
+          kubectl get pv || echo "No PVs found"
           echo ""
-          kubectl describe pods -n ${{ env.NAMESPACE }} -l app=mysql || true
+          echo "Storage Classes:"
+          kubectl get storageclass
+          echo ""
+          
+          if kubectl get pvc -n ${{ env.NAMESPACE }} -l app=mysql 2>/dev/null; then
+            echo "PVC Details:"
+            kubectl describe pvc -n ${{ env.NAMESPACE }} -l app=mysql
+            echo ""
+          fi
+          
+          if kubectl get pods -n ${{ env.NAMESPACE }} -l app=mysql 2>/dev/null; then
+            echo "Pod Details:"
+            kubectl describe pods -n ${{ env.NAMESPACE }} -l app=mysql
+            echo ""
+            echo "Pod Logs:"
+            kubectl logs -n ${{ env.NAMESPACE }} -l app=mysql --tail=50 --all-containers=true || echo "No logs available"
+          fi
 
-      - name: Fail if MySQL Deploy Failed
-        if: inputs.action == 'deploy' && steps.mysql_deploy.outcome == 'failure'
+      - name: Verify MySQL PVC
+        if: inputs.action == 'deploy'
         run: |
-          echo "❌ MySQL deployment failed - check debug output above"
-          echo ""
-          echo "Common issues:"
-          echo "1. PVC stuck in Pending - Storage class 'gp2' not available or EBS CSI driver not installed"
-          echo "2. Cluster is full (no capacity for new pods)"
-          echo "3. Image pull issues"
-          echo ""
-          echo "Solutions for PVC issues:"
-          echo "- Install EBS CSI driver: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html"
-          echo "- Check storage class: kubectl get storageclass"
-          echo "- Use different storage class in MySQL Helm chart values"
-          echo ""
-          echo "Solutions for capacity issues:"
-          echo "- Scale down existing deployments: kubectl scale deployment api web -n nodejs --replicas=0"
-          echo "- Add more nodes to cluster"
-          echo "- Delete unused resources: kubectl delete pod <pod-name> -n nodejs --force"
-          exit 1
+          echo "Verifying MySQL PVC is bound..."
+          for i in {1..30}; do
+            PVC_STATUS=$(kubectl get pvc -n ${{ env.NAMESPACE }} -l app=mysql -o jsonpath='{.items[0].status.phase}' 2>/dev/null || echo "NotFound")
+            echo "Attempt $i/30: PVC Status = $PVC_STATUS"
+            
+            if [ "$PVC_STATUS" = "Bound" ]; then
+              echo "✅ PVC is bound to a PersistentVolume"
+              kubectl get pvc -n ${{ env.NAMESPACE }} -l app=mysql
+              break
+            elif [ "$PVC_STATUS" = "NotFound" ]; then
+              echo "⚠️ PVC not found yet, waiting..."
+            elif [ "$PVC_STATUS" = "Pending" ]; then
+              echo "⚠️ PVC is pending..."
+              if [ $i -eq 15 ]; then
+                echo ""
+                echo "PVC stuck in Pending state. Checking details:"
+                kubectl describe pvc -n ${{ env.NAMESPACE }} -l app=mysql
+              fi
+            fi
+            
+            if [ $i -eq 30 ]; then
+              echo ""
+              echo "❌ PVC failed to bind after 60 seconds"
+              kubectl describe pvc -n ${{ env.NAMESPACE }} -l app=mysql
+              echo ""
+              echo "EBS CSI Driver status:"
+              kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
+              exit 1
+            fi
+            
+            sleep 2
+          done
 
       - name: Wait for MySQL
-        if: inputs.action == 'deploy' && steps.mysql_deploy.outcome == 'success'
+        if: inputs.action == 'deploy'
         run: |
-          echo "Waiting for MySQL to be ready..."
-          kubectl rollout status statefulset/mysql -n ${{ env.NAMESPACE }} --timeout=3m
-          echo "✅ MySQL is ready"
+          echo "Waiting for MySQL StatefulSet to be ready..."
+          kubectl rollout status statefulset/mysql -n ${{ env.NAMESPACE }} --timeout=5m
+          
+          echo ""
+          echo "MySQL Pod Status:"
+          kubectl get pods -n ${{ env.NAMESPACE }} -l app=mysql -o wide
+          
+          echo ""
+          echo "MySQL PVC Status:"
+          kubectl get pvc -n ${{ env.NAMESPACE }} -l app=mysql
+          
+          echo ""
+          echo "✅ MySQL is ready with persistent storage"
 
       - name: Deploy API
         if: inputs.action == 'deploy'

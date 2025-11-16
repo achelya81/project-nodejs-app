@@ -46,7 +46,6 @@ spec:
         volumeMounts:
         - name: mysql-data
           mountPath: /var/lib/mysql
-  {{- if .Values.persistence.enabled }}
   volumeClaimTemplates:
   - metadata:
       name: mysql-data
@@ -56,8 +55,3 @@ spec:
       resources:
         requests:
           storage: {{ .Values.persistence.size }}
-  {{- else }}
-      volumes:
-      - name: mysql-data
-        emptyDir: {}
-  {{- end }}
