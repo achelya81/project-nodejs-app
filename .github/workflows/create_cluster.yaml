@@ -52,7 +52,7 @@ on:
         description: "Desired number of worker nodes"
         required: true
         type: number
-        default: 2
+        default: 3
       node_instance_type:
         description: "EC2 instance type for worker nodes"
         required: true
@@ -131,9 +131,9 @@ jobs:
       - name: Clean Terraform Cache
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "Cleaning Terraform cache..."
+          echo "Cleaning Terraform cache and state..."
           rm -rf .terraform .terraform.lock.hcl
-          echo "Cache cleaned"
+          echo "✅ Cache cleaned"
 
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
@@ -143,10 +143,10 @@ jobs:
           echo "Region: ${{ inputs.region }}"
           echo "State Key: cluster/terraform.tfstate"
           echo "State Locking: Enabled (S3 native lockfile)"
-          terraform init \
+          terraform init -upgrade \
             -backend-config="bucket=${{ inputs.bucket_name }}" \
             -backend-config="region=${{ inputs.region }}"
-          echo "Backend initialized successfully with S3 native state locking!"
+          echo "✅ Backend initialized successfully with S3 native state locking!"
 
       - name: Import Existing IAM Resources
         if: inputs.action == 'create'

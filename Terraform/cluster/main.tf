@@ -34,18 +34,22 @@ module "vpc" {
 module "iam_roles_basic" {
   source = "../modules/iam-roles"
 
-  cluster_name = var.cluster_name
-  tags         = local.common_tags
+  cluster_name       = var.cluster_name
+  create_basic_roles = true
+  create_irsa_roles  = false
+  tags               = local.common_tags
 }
 
 # IAM Roles with OIDC (for EBS CSI Driver and Load Balancer Controller)
 module "iam_roles_oidc" {
   source = "../modules/iam-roles"
 
-  cluster_name      = var.cluster_name
-  oidc_provider_arn = module.eks.oidc_provider_arn
-  oidc_provider     = module.eks.oidc_provider
-  tags              = local.common_tags
+  cluster_name       = var.cluster_name
+  create_basic_roles = false
+  create_irsa_roles  = true
+  oidc_provider_arn  = module.eks.oidc_provider_arn
+  oidc_provider      = module.eks.oidc_provider
+  tags               = local.common_tags
 
   depends_on = [module.eks]
 }
