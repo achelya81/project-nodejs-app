@@ -173,8 +173,8 @@ jobs:
           IMPORTED=0
           
           # Check and import cluster role
-          if aws iam get-role --role-name ${{ inputs.cluster_name }}-cluster-role 2>/dev/null >/dev/null; then
-            echo "✓ Found existing cluster role: ${{ inputs.cluster_name }}-cluster-role"
+          if aws iam get-role --role-name Role-cluster-role-${{ inputs.cluster_name }} 2>/dev/null >/dev/null; then
+            echo "✓ Found existing cluster role: Role-cluster-role-${{ inputs.cluster_name }}"
             if terraform import \
               -var="aws_region=${{ inputs.region }}" \
               -var="cluster_name=${{ inputs.cluster_name }}" \
@@ -183,7 +183,7 @@ jobs:
               -var="node_disk_size=${{ inputs.node_disk_size }}" \
               -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
               -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}" \
-              module.iam_roles_basic.aws_iam_role.eks_cluster ${{ inputs.cluster_name }}-cluster-role 2>/dev/null; then
+              module.iam_roles_basic.aws_iam_role.eks_cluster Role-cluster-role-${{ inputs.cluster_name }} 2>/dev/null; then
               echo "  → Imported successfully"
               IMPORTED=$((IMPORTED + 1))
             else
@@ -196,8 +196,8 @@ jobs:
           echo ""
           
           # Check and import node role
-          if aws iam get-role --role-name ${{ inputs.cluster_name }}-node-group-role 2>/dev/null >/dev/null; then
-            echo "✓ Found existing node role: ${{ inputs.cluster_name }}-node-group-role"
+          if aws iam get-role --role-name Role-node-group-role-${{ inputs.cluster_name }} 2>/dev/null >/dev/null; then
+            echo "✓ Found existing node role: Role-node-group-role-${{ inputs.cluster_name }}"
             if terraform import \
               -var="aws_region=${{ inputs.region }}" \
               -var="cluster_name=${{ inputs.cluster_name }}" \
@@ -206,7 +206,7 @@ jobs:
               -var="node_disk_size=${{ inputs.node_disk_size }}" \
               -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
               -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}" \
-              module.iam_roles_basic.aws_iam_role.eks_nodes ${{ inputs.cluster_name }}-node-group-role 2>/dev/null; then
+              module.iam_roles_basic.aws_iam_role.eks_nodes Role-node-group-role-${{ inputs.cluster_name }} 2>/dev/null; then
               echo "  → Imported successfully"
               IMPORTED=$((IMPORTED + 1))
             else
@@ -219,8 +219,8 @@ jobs:
           echo ""
           
           # Check and import secrets manager policy
-          if aws iam get-policy --policy-arn arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null >/dev/null; then
-            echo "✓ Found existing secrets manager policy: ${{ inputs.cluster_name }}-secrets-manager-policy"
+          if aws iam get-policy --policy-arn arn:aws:iam::${ACCOUNT_ID}:policy/Policy-secrets-manager-${{ inputs.cluster_name }} 2>/dev/null >/dev/null; then
+            echo "✓ Found existing secrets manager policy: Policy-secrets-manager-${{ inputs.cluster_name }}"
             if terraform import \
               -var="aws_region=${{ inputs.region }}" \
               -var="cluster_name=${{ inputs.cluster_name }}" \
@@ -229,7 +229,7 @@ jobs:
               -var="node_disk_size=${{ inputs.node_disk_size }}" \
               -var='node_instance_types=["${{ inputs.node_instance_type }}"]' \
               -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}" \
-              module.iam_roles_basic.aws_iam_policy.secrets_manager_policy arn:aws:iam::${ACCOUNT_ID}:policy/${{ inputs.cluster_name }}-secrets-manager-policy 2>/dev/null; then
+              module.iam_roles_basic.aws_iam_policy.secrets_manager_policy arn:aws:iam::${ACCOUNT_ID}:policy/Policy-secrets-manager-${{ inputs.cluster_name }} 2>/dev/null; then
               echo "  → Imported successfully"
               IMPORTED=$((IMPORTED + 1))
             else
@@ -504,9 +504,9 @@ jobs:
           echo ""
           echo "2. IAM Roles:"
           IAM_ROLES=(
-            "${CLUSTER_NAME}-cluster-role"
-            "${CLUSTER_NAME}-node-group-role"
-            "${CLUSTER_NAME}-aws-load-balancer-controller"
+            "Role-cluster-role-${CLUSTER_NAME}"
+            "Role-node-group-role-${CLUSTER_NAME}"
+            "Role-aws-load-balancer-controller-${CLUSTER_NAME}"
             "Role-CSIdriverECRtoEBS"
           )
           
@@ -528,8 +528,8 @@ jobs:
           echo ""
           echo "3. IAM Policies:"
           IAM_POLICIES=(
-            "${CLUSTER_NAME}-secrets-manager-policy"
-            "${CLUSTER_NAME}-aws-load-balancer-controller"
+            "Policy-secrets-manager-${CLUSTER_NAME}"
+            "Policy-aws-load-balancer-controller-${CLUSTER_NAME}"
           )
           
           POLICIES_REMAINING=0
@@ -634,9 +634,9 @@ jobs:
           echo ""
           echo "1. Checking IAM Roles..."
           IAM_ROLES=(
-            "${CLUSTER_NAME}-cluster-role"
-            "${CLUSTER_NAME}-node-group-role"
-            "${CLUSTER_NAME}-aws-load-balancer-controller"
+            "Role-cluster-role-${CLUSTER_NAME}"
+            "Role-node-group-role-${CLUSTER_NAME}"
+            "Role-aws-load-balancer-controller-${CLUSTER_NAME}"
             "Role-CSIdriverECRtoEBS"
           )
           
@@ -671,8 +671,8 @@ jobs:
           echo "2. Checking IAM Policies..."
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           IAM_POLICIES=(
-            "${CLUSTER_NAME}-secrets-manager-policy"
-            "${CLUSTER_NAME}-aws-load-balancer-controller"
+            "Policy-secrets-manager-${CLUSTER_NAME}"
+            "Policy-aws-load-balancer-controller-${CLUSTER_NAME}"
           )
           
           for policy_name in "${IAM_POLICIES[@]}"; do

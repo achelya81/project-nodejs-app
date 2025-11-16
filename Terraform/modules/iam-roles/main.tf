@@ -1,7 +1,7 @@
 # IAM Role for EKS Cluster
 resource "aws_iam_role" "eks_cluster" {
   count = var.create_basic_roles ? 1 : 0
-  name  = "${var.cluster_name}-cluster-role"
+  name  = "Role-cluster-role-${var.cluster_name}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -17,7 +17,7 @@ resource "aws_iam_role" "eks_cluster" {
   tags = merge(
     var.tags,
     {
-      Name = "${var.cluster_name}-cluster-role"
+      Name = "Role-cluster-role-${var.cluster_name}"
     }
   )
 
@@ -46,7 +46,7 @@ resource "aws_iam_role_policy_attachment" "eks_vpc_resource_controller" {
 # IAM Role for EKS Node Group
 resource "aws_iam_role" "eks_nodes" {
   count = var.create_basic_roles ? 1 : 0
-  name  = "${var.cluster_name}-node-group-role"
+  name  = "Role-node-group-role-${var.cluster_name}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -62,7 +62,7 @@ resource "aws_iam_role" "eks_nodes" {
   tags = merge(
     var.tags,
     {
-      Name = "${var.cluster_name}-node-group-role"
+      Name = "Role-node-group-role-${var.cluster_name}"
     }
   )
 
@@ -118,7 +118,7 @@ resource "aws_iam_role_policy_attachment" "secrets_manager" {
 # Custom policy for Secrets Manager
 resource "aws_iam_policy" "secrets_manager_policy" {
   count       = var.create_basic_roles ? 1 : 0
-  name        = "${var.cluster_name}-secrets-manager-policy"
+  name        = "Policy-secrets-manager-${var.cluster_name}"
   description = "Policy for accessing Secrets Manager"
 
   policy = jsonencode({
@@ -150,7 +150,7 @@ resource "aws_iam_policy" "secrets_manager_policy" {
 # IAM Role for AWS Load Balancer Controller
 resource "aws_iam_role" "aws_load_balancer_controller" {
   count = var.create_irsa_roles ? 1 : 0
-  name  = "${var.cluster_name}-aws-load-balancer-controller"
+  name  = "Role-aws-load-balancer-controller-${var.cluster_name}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -172,7 +172,7 @@ resource "aws_iam_role" "aws_load_balancer_controller" {
   tags = merge(
     var.tags,
     {
-      Name = "${var.cluster_name}-aws-load-balancer-controller"
+      Name = "Role-aws-load-balancer-controller-${var.cluster_name}"
     }
   )
 }
@@ -180,7 +180,7 @@ resource "aws_iam_role" "aws_load_balancer_controller" {
 # AWS Load Balancer Controller Policy
 resource "aws_iam_policy" "aws_load_balancer_controller" {
   count       = var.create_irsa_roles ? 1 : 0
-  name        = "${var.cluster_name}-aws-load-balancer-controller"
+  name        = "Policy-aws-load-balancer-controller-${var.cluster_name}"
   description = "Policy for AWS Load Balancer Controller"
 
   policy = jsonencode({
