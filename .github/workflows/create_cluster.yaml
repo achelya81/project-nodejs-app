@@ -52,7 +52,7 @@ on:
         description: "Desired number of worker nodes"
         required: true
         type: number
-        default: 2
+        default: 3
       node_instance_type:
         description: "EC2 instance type for worker nodes"
         required: true
@@ -147,6 +147,17 @@ jobs:
             -backend-config="bucket=${{ inputs.bucket_name }}" \
             -backend-config="region=${{ inputs.region }}"
           echo "✅ Backend initialized successfully with S3 native state locking!"
+
+      - name: Clean Duplicate State Resources
+        if: inputs.action == 'create'
+        working-directory: ${{ env.WORKING_DIR }}
+        continue-on-error: true
+        run: |
+          echo "Checking for duplicate IAM role resources in state..."
+          terraform state rm 'module.iam_roles_basic.aws_iam_role.eks_cluster' 2>/dev/null || echo "✓ No duplicate eks_cluster"
+          terraform state rm 'module.iam_roles_basic.aws_iam_role.eks_nodes' 2>/dev/null || echo "✓ No duplicate eks_nodes"
+          terraform state rm 'module.iam_roles_basic.aws_iam_policy.secrets_manager_policy' 2>/dev/null || echo "✓ No duplicate secrets_manager_policy"
+          echo "✅ State cleaned"
 
       - name: Import Existing IAM Resources
         if: inputs.action == 'create'
