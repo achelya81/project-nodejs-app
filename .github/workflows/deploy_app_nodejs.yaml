@@ -330,7 +330,7 @@ jobs:
           exit 1
 
       - name: Wait for MySQL
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' && steps.mysql_deploy.outcome == 'success'
         run: |
           echo "Waiting for MySQL to be ready..."
           kubectl rollout status statefulset/mysql -n ${{ env.NAMESPACE }} --timeout=3m
