@@ -769,3 +769,4 @@ jobs:
           echo "**State File:** Remains in S3 for audit purposes at \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All infrastructure resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
+
