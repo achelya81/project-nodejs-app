@@ -510,10 +510,10 @@ jobs:
           
           echo ""
           echo "=========================================="
-          echo "LoadBalancer URLs"
+          echo "NodeJS local URLs"
           echo "=========================================="
-          echo "API:  http://$API_URL"
           echo "Web:  http://$WEB_URL"
+          echo "API:  http://$API_URL"
           echo "=========================================="
 
       - name: Deployment Summary
