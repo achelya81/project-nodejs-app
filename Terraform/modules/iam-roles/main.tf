@@ -420,7 +420,7 @@ resource "aws_iam_role_policy_attachment" "aws_load_balancer_controller" {
 # IAM Role for EBS CSI Driver
 resource "aws_iam_role" "ebs_csi_driver" {
   count = var.oidc_provider_arn != "" ? 1 : 0
-  name  = "${var.cluster_name}-ebs-csi-driver"
+  name  = "Role-CSIdriverECRtoEBS"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -442,7 +442,8 @@ resource "aws_iam_role" "ebs_csi_driver" {
   tags = merge(
     var.tags,
     {
-      Name = "${var.cluster_name}-ebs-csi-driver"
+      Name = "Role-CSIdriverECRtoEBS"
+      Cluster = var.cluster_name
     }
   )
 }
