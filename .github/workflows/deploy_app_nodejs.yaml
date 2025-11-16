@@ -191,11 +191,11 @@ jobs:
           echo "=========================================="
           
           ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
-          EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${{ inputs.cluster_name }}-ebs-csi-driver"
+          EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/Role-CSIdriverECRtoEBS"
           
           echo "EBS CSI Driver IAM Role: $EBS_ROLE_ARN"
           
-          if ! aws iam get-role --role-name "${{ inputs.cluster_name }}-ebs-csi-driver" 2>/dev/null; then
+          if ! aws iam get-role --role-name "Role-CSIdriverECRtoEBS" 2>/dev/null; then
             echo "❌ IAM role not found - it should have been created by Terraform"
             echo "You need to run the create_cluster workflow first"
             exit 1

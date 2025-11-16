@@ -38,6 +38,18 @@ module "iam_roles_basic" {
   tags         = local.common_tags
 }
 
+# IAM Roles with OIDC (for EBS CSI Driver and Load Balancer Controller)
+module "iam_roles_oidc" {
+  source = "../modules/iam-roles"
+
+  cluster_name      = var.cluster_name
+  oidc_provider_arn = module.eks.oidc_provider_arn
+  oidc_provider     = module.eks.oidc_provider
+  tags              = local.common_tags
+
+  depends_on = [module.eks]
+}
+
 # EKS Module
 module "eks" {
   source = "../modules/eks"

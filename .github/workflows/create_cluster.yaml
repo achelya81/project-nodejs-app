@@ -52,7 +52,7 @@ on:
         description: "Desired number of worker nodes"
         required: true
         type: number
-        default: 2
+        default: 3
       node_instance_type:
         description: "EC2 instance type for worker nodes"
         required: true
@@ -496,7 +496,7 @@ jobs:
             "${CLUSTER_NAME}-cluster-role"
             "${CLUSTER_NAME}-node-group-role"
             "${CLUSTER_NAME}-aws-load-balancer-controller"
-            "${CLUSTER_NAME}-ebs-csi-driver"
+            "Role-CSIdriverECRtoEBS"
           )
           
           ROLES_REMAINING=0
@@ -626,7 +626,7 @@ jobs:
             "${CLUSTER_NAME}-cluster-role"
             "${CLUSTER_NAME}-node-group-role"
             "${CLUSTER_NAME}-aws-load-balancer-controller"
-            "${CLUSTER_NAME}-ebs-csi-driver"
+            "Role-CSIdriverECRtoEBS"
           )
           
           for role in "${IAM_ROLES[@]}"; do
