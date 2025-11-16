@@ -1,11 +1,11 @@
 output "eks_cluster_role_arn" {
   description = "ARN of the EKS cluster IAM role"
-  value       = aws_iam_role.eks_cluster.arn
+  value       = var.oidc_provider_arn == "" ? aws_iam_role.eks_cluster[0].arn : ""
 }
 
 output "eks_nodes_role_arn" {
   description = "ARN of the EKS node group IAM role"
-  value       = aws_iam_role.eks_nodes.arn
+  value       = var.oidc_provider_arn == "" ? aws_iam_role.eks_nodes[0].arn : ""
 }
 
 output "aws_load_balancer_controller_role_arn" {
