@@ -259,17 +259,17 @@ jobs:
           echo "Final EBS CSI Driver status:"
           kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
           
-          # Verify controller pods are running
-          CONTROLLER_READY=$(kubectl get pods -n kube-system -l app=ebs-csi-controller -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' | grep -c "True" || echo "0")
+          # Verify controller pods are running (using correct label)
+          CONTROLLER_READY=$(kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver,app.kubernetes.io/component=csi-driver -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' | grep -c "True" || echo "0")
           if [ "$CONTROLLER_READY" -lt 2 ]; then
             echo ""
-            echo "❌ EBS CSI controller pods are not ready"
-            kubectl describe pods -n kube-system -l app=ebs-csi-controller
+            echo "❌ EBS CSI driver pods are not ready"
+            kubectl describe pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
             exit 1
           fi
           
           echo ""
-          echo "✅ EBS CSI driver is fully operational"
+          echo "✅ EBS CSI driver is fully operational ($CONTROLLER_READY pods ready)"
 
       - name: Check Cluster Capacity
         if: inputs.action == 'deploy'
