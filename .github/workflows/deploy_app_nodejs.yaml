@@ -666,7 +666,7 @@ jobs:
             echo "✅ CIDRs restored"
           fi
 
-      - name: Application URLs:
+      - name: NodeJS Application URLs
         if: inputs.action == 'deploy'
         continue-on-error: true
         run: |
