@@ -34,7 +34,7 @@ on:
         default: "super-unique-s3-bucket-name-777"
 
 env:
-  TF_DIR: './Terraform/nodejs-app'
+  TF_DIR: './Terraform/helm-deploy'
   NAMESPACE: 'nodejs'
   IMAGE_TAG: 'latest'
   ECR_REPO_PREFIX: 'nodejs-nyan-app'
