@@ -28,5 +28,5 @@ secret:
 
 persistence:
   enabled: true
-  storageClass: "gp2"
+  storageClass: "custom-eks-ebs"
   size: "10Gi"
