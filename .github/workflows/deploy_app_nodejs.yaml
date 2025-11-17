@@ -34,7 +34,7 @@ on:
         default: "super-unique-s3-bucket-name-777"
 
 env:
-  TF_DIR: './Terraform/helm-deploy'
+  TF_DIR: './Terraform/nodejs-app'
   NAMESPACE: 'nodejs'
   IMAGE_TAG: 'latest'
   ECR_REPO_PREFIX: 'nodejs-nyan-app'
@@ -315,7 +315,7 @@ jobs:
           
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/mysql/terraform.tfstate" \
+            -backend-config="key=nodejs-app/mysql/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
@@ -428,7 +428,7 @@ jobs:
           
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/api/terraform.tfstate" \
+            -backend-config="key=nodejs-app/api/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
@@ -460,7 +460,7 @@ jobs:
           
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/web/terraform.tfstate" \
+            -backend-config="key=nodejs-app/web/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
@@ -493,7 +493,7 @@ jobs:
           echo "Destroying Web..."
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/web/terraform.tfstate" \
+            -backend-config="key=nodejs-app/web/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
@@ -514,7 +514,7 @@ jobs:
           echo "Destroying API..."
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/api/terraform.tfstate" \
+            -backend-config="key=nodejs-app/api/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
@@ -535,7 +535,7 @@ jobs:
           echo "Destroying MySQL..."
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
-            -backend-config="key=helm-deploy/mysql/terraform.tfstate" \
+            -backend-config="key=nodejs-app/mysql/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}" \
             -backend-config="encrypt=true"
           
@@ -666,7 +666,7 @@ jobs:
             echo "✅ CIDRs restored"
           fi
 
-      - name: Application URLs
+      - name: Application URLs:
         if: inputs.action == 'deploy'
         continue-on-error: true
         run: |
