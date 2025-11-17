@@ -141,10 +141,11 @@ jobs:
           echo "Initializing Terraform with S3 backend..."
           echo "Bucket: ${{ inputs.bucket_name }}"
           echo "Region: ${{ inputs.region }}"
-          echo "State Key: cluster/terraform.tfstate"
+          echo "State Key: cluster-${{ inputs.cluster_name }}/terraform.tfstate"
           echo "State Locking: Enabled (S3 native lockfile)"
           terraform init -upgrade \
             -backend-config="bucket=${{ inputs.bucket_name }}" \
+            -backend-config="key=cluster-${{ inputs.cluster_name }}/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}"
           echo "✅ Backend initialized successfully with S3 native state locking!"
 
@@ -275,9 +276,9 @@ jobs:
         if: inputs.action == 'Create_VPC_EKS'
         run: |
           echo "Verifying state file was saved to S3..."
-          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
-            echo "✅ State file confirmed in S3: s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate"
-            STATE_SIZE=$(aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate --summarize | grep "Total Size" | awk '{print $3}')
+          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate; then
+            echo "✅ State file confirmed in S3: s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate"
+            STATE_SIZE=$(aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate --summarize | grep "Total Size" | awk '{print $3}')
             echo "State file size: $STATE_SIZE bytes"
           else
             echo "⚠️ WARNING: State file not found in S3!"
@@ -292,16 +293,16 @@ jobs:
           echo "=========================================="
           echo ""
           echo "S3 Bucket: ${{ inputs.bucket_name }}"
-          echo "State Key: cluster/terraform.tfstate"
+          echo "State Key: cluster-${{ inputs.cluster_name }}/terraform.tfstate"
           echo "Region: ${{ inputs.region }}"
           echo ""
           
-          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
+          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate; then
             echo ""
             echo "✅ State file found in S3"
             
             # Show state file details
-            STATE_INFO=$(aws s3api head-object --bucket ${{ inputs.bucket_name }} --key cluster/terraform.tfstate 2>/dev/null || echo "")
+            STATE_INFO=$(aws s3api head-object --bucket ${{ inputs.bucket_name }} --key cluster-${{ inputs.cluster_name }}/terraform.tfstate 2>/dev/null || echo "")
             if [ -n "$STATE_INFO" ]; then
               STATE_SIZE=$(echo "$STATE_INFO" | grep -i ContentLength | awk '{print $2}' | tr -d ',')
               STATE_MODIFIED=$(echo "$STATE_INFO" | grep -i LastModified | cut -d'"' -f4)
@@ -312,7 +313,7 @@ jobs:
             # Download and show resource count
             echo ""
             echo "Downloading state file to check resources..."
-            aws s3 cp s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate /tmp/terraform.tfstate.json
+            aws s3 cp s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate /tmp/terraform.tfstate.json
             
             RESOURCE_COUNT=$(cat /tmp/terraform.tfstate.json | grep -o '"type":' | wc -l)
             echo "Resources in state: $RESOURCE_COUNT"
@@ -322,7 +323,7 @@ jobs:
           else
             echo ""
             echo "⚠️ WARNING: No state file found in S3!"
-            echo "Location: s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate"
+            echo "Location: s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate"
             echo ""
             echo "This means either:"
             echo "  1. No infrastructure was created with this configuration"
@@ -341,7 +342,7 @@ jobs:
           echo "Destroying Infrastructure from Remote State"
           echo "=========================================="
           echo ""
-          echo "Using state file: s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate"
+          echo "Using state file: s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate"
           echo "Cluster: ${{ inputs.cluster_name }}"
           echo "Region: ${{ inputs.region }}"
           echo ""
@@ -369,9 +370,9 @@ jobs:
           echo ""
           echo "Checking state file after destroy..."
           
-          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
+          if aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate; then
             # Download and check if state is empty
-            aws s3 cp s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate /tmp/terraform.tfstate.final.json
+            aws s3 cp s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate /tmp/terraform.tfstate.final.json
             RESOURCE_COUNT=$(cat /tmp/terraform.tfstate.final.json | grep -o '"type":' | wc -l)
             
             if [ "$RESOURCE_COUNT" -eq 0 ]; then
@@ -452,7 +453,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### State Management" >> $GITHUB_STEP_SUMMARY
-          echo "**State Location:** \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "**State Location:** \`s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "**Encryption:** ✅ Enabled (AES256)" >> $GITHUB_STEP_SUMMARY
           echo "**Versioning:** ✅ Enabled" >> $GITHUB_STEP_SUMMARY
           echo "**State Locking:** ✅ Enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
@@ -766,6 +767,6 @@ jobs:
           echo "- ✅ Route Tables & Associations" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ Security Groups & Rules" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**State File:** Remains in S3 for audit purposes at \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
+          echo "**State File:** Remains in S3 for audit purposes at \`s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All infrastructure resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
