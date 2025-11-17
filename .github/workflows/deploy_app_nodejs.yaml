@@ -594,8 +594,8 @@ jobs:
           echo "=========================================="
           echo "NodeJS Application URLs"
           echo "=========================================="
-          echo "Web:  http://$WEB_URL/api/status"
-          echo "API:  http://$API_URL"
+          echo "Web:  http://$WEB_URL"
+          echo "API:  http://$API_URL/api/status"
           echo "=========================================="
 
       - name: Deployment Summary
@@ -620,8 +620,8 @@ jobs:
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
             echo "#### 🌐 Access URLs (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Web Application:** [http://$WEB_URL/api/status](http://$WEB_URL/api/status)" >> $GITHUB_STEP_SUMMARY
-            echo "**API Endpoint:** [http://$API_URL](http://$API_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "**Web Application:** [http://$WEB_URL](http://$WEB_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "**API Endpoint (Status):** [http://$API_URL/api/status](http://$API_URL/api/status)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "✅ Click the links above to access your applications from your browser!" >> $GITHUB_STEP_SUMMARY
           else
@@ -679,11 +679,11 @@ jobs:
           
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
             echo ""
-            echo " NodeJs App API:"
-            echo "✅  http://$API_URL"
-            echo ""
             echo " NodeJs App WEB:"
-            echo "✅  http://$WEB_URL/api/status"
+            echo "✅  http://$WEB_URL"
+            echo ""
+            echo " NodeJs App API (Status):"
+            echo "✅  http://$API_URL/api/status"
             echo ""
             echo "=========================================="
             echo ""
@@ -695,8 +695,8 @@ jobs:
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "| Service | URL |" >> $GITHUB_STEP_SUMMARY
             echo "|---------|-----|" >> $GITHUB_STEP_SUMMARY
-            echo "| 🌐 Web (Status) | [http://$WEB_URL/api/status](http://$WEB_URL/api/status) |" >> $GITHUB_STEP_SUMMARY
-            echo "| 🔌 API | [http://$API_URL](http://$API_URL) |" >> $GITHUB_STEP_SUMMARY
+            echo "| 🌐 Web | [http://$WEB_URL](http://$WEB_URL) |" >> $GITHUB_STEP_SUMMARY
+            echo "| 🔌 API (Status) | [http://$API_URL/api/status](http://$API_URL/api/status) |" >> $GITHUB_STEP_SUMMARY
           else
             echo "⏳ LoadBalancers are still provisioning..."
             echo ""
