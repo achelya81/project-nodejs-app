@@ -1,4 +1,4 @@
-name: Setup GitHub Actions OIDC for AWS
+name: Setup AWS Roles and Policies for OIDC
 
 on:
   workflow_dispatch:
