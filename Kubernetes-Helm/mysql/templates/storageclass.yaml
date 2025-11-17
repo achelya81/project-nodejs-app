@@ -3,7 +3,7 @@ kind: StorageClass
 metadata:
   name: {{ .Values.persistence.storageClass }}
   annotations:
-    storageclass.kubernetes.io/is-default-class: "false"
+    storageclass.kubernetes.io/is-default-class: "true"
   labels:
     app: {{ .Chart.Name }}
     environment: {{ .Values.environment }}

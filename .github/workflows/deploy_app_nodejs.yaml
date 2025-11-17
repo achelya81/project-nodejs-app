@@ -312,6 +312,28 @@ jobs:
       # ==========================================
       # DEPLOY APPLICATIONS
       # ==========================================
+      - name: Update Default StorageClass
+        if: inputs.action == 'Deploy_Application'
+        run: |
+          echo "=========================================="
+          echo "Updating Default StorageClass Configuration"
+          echo "=========================================="
+          
+          # Remove default annotation from gp2 if it exists
+          if kubectl get storageclass gp2 2>/dev/null; then
+            echo "Removing default annotation from gp2 StorageClass..."
+            kubectl annotate storageclass gp2 storageclass.kubernetes.io/is-default-class=false --overwrite
+            echo "✅ gp2 is no longer the default StorageClass"
+          else
+            echo "ℹ️ gp2 StorageClass not found (skipping)"
+          fi
+          
+          echo ""
+          echo "Current StorageClasses:"
+          kubectl get storageclass
+          echo ""
+          echo "Note: custom-eks-ebs will be set as default when MySQL Helm chart is deployed"
+
       - name: Deploy MySQL
         if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
