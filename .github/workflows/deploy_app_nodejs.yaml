@@ -32,11 +32,25 @@ on:
         required: false
         type: string
         default: "completly-unique-s3-bucket-name"
+      api_image_tag:
+        description: "API Docker image tag"
+        required: false
+        type: string
+        default: "latest"
+      web_image_tag:
+        description: "Web Docker image tag"
+        required: false
+        type: string
+        default: "latest"
+      mysql_image_tag:
+        description: "MySQL Docker image tag"
+        required: false
+        type: string
+        default: "8.0"
 
 env:
   TF_DIR: './Terraform/helm-deploy'
   NAMESPACE: 'nodejs'
-  IMAGE_TAG: 'latest'
   ECR_REPO_PREFIX: 'nodejs-nyan-app'
 
 jobs:
@@ -326,7 +340,9 @@ jobs:
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="release_name=mysql" \
             -var="chart_path=../../Kubernetes-Helm/mysql" \
-            -var="namespace=${{ env.NAMESPACE }}"
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="image_repository=mysql" \
+            -var="image_tag=${{ inputs.mysql_image_tag }}"
           
           echo "✅ MySQL deployed with persistent storage"
 
@@ -439,7 +455,7 @@ jobs:
             -var="chart_path=../../Kubernetes-Helm/api" \
             -var="namespace=${{ env.NAMESPACE }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/api" \
-            -var="image_tag=${{ env.IMAGE_TAG }}"
+            -var="image_tag=${{ inputs.api_image_tag }}"
           
           echo "✅ API deployed"
 
@@ -471,7 +487,7 @@ jobs:
             -var="chart_path=../../Kubernetes-Helm/web" \
             -var="namespace=${{ env.NAMESPACE }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/web" \
-            -var="image_tag=${{ env.IMAGE_TAG }}"
+            -var="image_tag=${{ inputs.web_image_tag }}"
           
           echo "✅ Web deployed"
 
@@ -504,7 +520,7 @@ jobs:
             -var="chart_path=../../Kubernetes-Helm/web" \
             -var="namespace=${{ env.NAMESPACE }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/web" \
-            -var="image_tag=${{ env.IMAGE_TAG }}"
+            -var="image_tag=${{ inputs.web_image_tag }}"
 
       - name: Destroy API
         if: inputs.action == 'Destroy_Application'
@@ -525,7 +541,7 @@ jobs:
             -var="chart_path=../../Kubernetes-Helm/api" \
             -var="namespace=${{ env.NAMESPACE }}" \
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/api" \
-            -var="image_tag=${{ env.IMAGE_TAG }}"
+            -var="image_tag=${{ inputs.api_image_tag }}"
 
       - name: Destroy MySQL
         if: inputs.action == 'Destroy_Application'
@@ -544,7 +560,9 @@ jobs:
             -var="cluster_name=${{ inputs.cluster_name }}" \
             -var="release_name=mysql" \
             -var="chart_path=../../Kubernetes-Helm/mysql" \
-            -var="namespace=${{ env.NAMESPACE }}"
+            -var="namespace=${{ env.NAMESPACE }}" \
+            -var="image_repository=mysql" \
+            -var="image_tag=${{ inputs.mysql_image_tag }}"
 
       - name: Clean Up PVCs
         if: inputs.action == 'Destroy_Application'
@@ -705,5 +723,3 @@ jobs:
             echo ""
             echo "=========================================="
           fi
-          
-

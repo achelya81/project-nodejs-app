@@ -1,6 +1,6 @@
 apiVersion: v2
 name: mysql
-description: A Helm chart for MySQL database
+description: A Helm chart for MySQL database with custom StorageClass
 type: application
 appVersion: "8.0"
-version: 0.0.2
+version: 0.0.3

@@ -29,4 +29,4 @@ secret:
 persistence:
   enabled: true
   storageClass: "custom-eks-ebs"
-  size: "10Gi"
+  size: "1Gi"
