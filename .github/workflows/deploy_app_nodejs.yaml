@@ -672,22 +672,18 @@ jobs:
         run: |
           echo ""
           echo "=========================================="
-          echo " Application Access URLs"
-          echo "=========================================="
-          echo ""
           
           # Get LoadBalancer URLs
           API_URL=$(kubectl get svc api-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
           WEB_URL=$(kubectl get svc web-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
           
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
-            echo "✅ LoadBalancers are ready!"
             echo ""
             echo " NodeJs App API:"
-            echo "  http://$API_URL"
+            echo "✅  http://$API_URL"
             echo ""
             echo " NodeJs App WEB:"
-            echo "  http://$WEB_URL/api/status"
+            echo "✅  http://$WEB_URL/api/status"
             echo ""
             echo "=========================================="
             echo ""
