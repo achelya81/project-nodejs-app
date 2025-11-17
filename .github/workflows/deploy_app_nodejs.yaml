@@ -682,7 +682,7 @@ jobs:
             echo " NodeJs App WEB:"
             echo "✅  http://$WEB_URL"
             echo ""
-            echo " NodeJs App API (Status):"
+            echo " NodeJs App API:"
             echo "✅  http://$API_URL/api/status"
             echo ""
             echo "=========================================="
