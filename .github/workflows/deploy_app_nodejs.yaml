@@ -592,9 +592,9 @@ jobs:
           
           echo ""
           echo "=========================================="
-          echo "NodeJS local URLs"
+          echo "NodeJS Application URLs"
           echo "=========================================="
-          echo "Web:  http://$WEB_URL"
+          echo "Web:  http://$WEB_URL/api/status"
           echo "API:  http://$API_URL"
           echo "=========================================="
 
@@ -620,7 +620,7 @@ jobs:
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
             echo "#### 🌐 Access URLs (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Web Application:** [http://$WEB_URL](http://$WEB_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "**Web Application:** [http://$WEB_URL/api/status](http://$WEB_URL/api/status)" >> $GITHUB_STEP_SUMMARY
             echo "**API Endpoint:** [http://$API_URL](http://$API_URL)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "✅ Click the links above to access your applications from your browser!" >> $GITHUB_STEP_SUMMARY
@@ -664,4 +664,48 @@ jobs:
               --region ${{ inputs.region }} \
               --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
             echo "✅ CIDRs restored"
+          fi
+
+      - name: Final URLs Summary
+        if: inputs.action == 'deploy'
+        continue-on-error: true
+        run: |
+          echo ""
+          echo "=========================================="
+          echo " Application Access URLs"
+          echo "=========================================="
+          echo ""
+          
+          # Get LoadBalancer URLs
+          API_URL=$(kubectl get svc api-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          WEB_URL=$(kubectl get svc web-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          
+          if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
+            echo "✅ LoadBalancers are ready!"
+            echo ""
+            echo " NodeJs App API:"
+            echo "  http://$API_URL"
+            echo ""
+            echo " NodeJs App WEB:"
+            echo "  http://$WEB_URL/api/status"
+            echo ""
+            echo "=========================================="
+            echo ""
+            
+            # Also add to job summary for easy access
+            echo "---" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "### 🔗 Quick Access Links" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "| Service | URL |" >> $GITHUB_STEP_SUMMARY
+            echo "|---------|-----|" >> $GITHUB_STEP_SUMMARY
+            echo "| 🌐 Web (Status) | [http://$WEB_URL/api/status](http://$WEB_URL/api/status) |" >> $GITHUB_STEP_SUMMARY
+            echo "| 🔌 API | [http://$API_URL](http://$API_URL) |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "⏳ LoadBalancers are still provisioning..."
+            echo ""
+            echo "Run this command to check status:"
+            echo "  kubectl get svc -n ${{ env.NAMESPACE }}"
+            echo ""
+            echo "=========================================="
           fi
