@@ -8,9 +8,9 @@ on:
         required: true
         type: choice
         options:
-          - deploy
-          - destroy
-        default: deploy
+          - Deploy_Application
+          - Destroy_Application
+        default: Deploy_Application
       region:
         description: "AWS region"
         required: true
@@ -148,7 +148,7 @@ jobs:
           echo "✅ kubectl configured"
 
       - name: Create Namespace
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || echo "Namespace exists"
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-name- --overwrite 2>/dev/null || true
@@ -156,7 +156,7 @@ jobs:
           echo "✅ Namespace ready"
 
       - name: Clean Up Existing Deployments
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         continue-on-error: true
         run: |
           echo "=========================================="
@@ -184,7 +184,7 @@ jobs:
           echo "✅ Cleanup complete - cluster capacity freed"
 
       - name: Fix EBS CSI Driver
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "=========================================="
           echo "Fixing EBS CSI Driver"
@@ -275,7 +275,7 @@ jobs:
           echo "✅ EBS CSI driver is fully operational"
 
       - name: Check Cluster Capacity
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "=========================================="
           echo "Cluster Resource Check"
@@ -299,7 +299,7 @@ jobs:
       # DEPLOY APPLICATIONS
       # ==========================================
       - name: Deploy MySQL
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
         id: mysql_deploy
         run: |
@@ -331,7 +331,7 @@ jobs:
           echo "✅ MySQL deployed with persistent storage"
 
       - name: Debug MySQL Deployment
-        if: inputs.action == 'deploy' && always()
+        if: inputs.action == 'Deploy_Application' && always()
         continue-on-error: true
         run: |
           echo "=========================================="
@@ -366,7 +366,7 @@ jobs:
           fi
 
       - name: Verify MySQL PVC
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "Verifying MySQL PVC is bound..."
           for i in {1..30}; do
@@ -402,7 +402,7 @@ jobs:
           done
 
       - name: Wait for MySQL
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "Waiting for MySQL StatefulSet to be ready..."
           kubectl rollout status statefulset/mysql -n ${{ env.NAMESPACE }} --timeout=5m
@@ -419,7 +419,7 @@ jobs:
           echo "✅ MySQL is ready with persistent storage"
 
       - name: Deploy API
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
         run: |
           echo "=========================================="
@@ -444,14 +444,14 @@ jobs:
           echo "✅ API deployed"
 
       - name: Wait for API
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "Waiting for API to be ready..."
           kubectl rollout status deployment/api -n ${{ env.NAMESPACE }} --timeout=3m
           echo "✅ API is ready"
 
       - name: Deploy Web
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
         run: |
           echo "=========================================="
@@ -476,7 +476,7 @@ jobs:
           echo "✅ Web deployed"
 
       - name: Wait for Web
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "Waiting for Web to be ready..."
           kubectl rollout status deployment/web -n ${{ env.NAMESPACE }} --timeout=3m
@@ -486,7 +486,7 @@ jobs:
       # DESTROY (Reverse Order)
       # ==========================================
       - name: Destroy Web
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Application'
         working-directory: ${{ env.TF_DIR }}
         continue-on-error: true
         run: |
@@ -507,7 +507,7 @@ jobs:
             -var="image_tag=${{ env.IMAGE_TAG }}"
 
       - name: Destroy API
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Application'
         working-directory: ${{ env.TF_DIR }}
         continue-on-error: true
         run: |
@@ -528,7 +528,7 @@ jobs:
             -var="image_tag=${{ env.IMAGE_TAG }}"
 
       - name: Destroy MySQL
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Application'
         working-directory: ${{ env.TF_DIR }}
         continue-on-error: true
         run: |
@@ -547,14 +547,14 @@ jobs:
             -var="namespace=${{ env.NAMESPACE }}"
 
       - name: Clean Up PVCs
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Application'
         continue-on-error: true
         run: |
           kubectl delete pvc -n ${{ env.NAMESPACE }} -l app=mysql --ignore-not-found=true
           echo "✅ PVCs cleaned up"
 
       - name: Delete Namespace
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Application'
         continue-on-error: true
         run: |
           echo "Deleting namespace ${{ env.NAMESPACE }}..."
@@ -565,7 +565,7 @@ jobs:
       # VERIFICATION & SUMMARY
       # ==========================================
       - name: Verify Deployment
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "=========================================="
           echo "Full Stack Deployment Status"
@@ -577,7 +577,7 @@ jobs:
           kubectl get svc -n ${{ env.NAMESPACE }}
 
       - name: Get LoadBalancer URLs
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         id: lb_urls
         continue-on-error: true
         run: |
@@ -599,7 +599,7 @@ jobs:
           echo "=========================================="
 
       - name: Deployment Summary
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         run: |
           echo "### 🚀 Full Stack Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -647,7 +647,7 @@ jobs:
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Destroy Summary
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Application'
         run: |
           echo "### 🗑️ Full Stack Destroyed" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -667,7 +667,7 @@ jobs:
           fi
 
       - name: NodeJS Application URLs
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'Deploy_Application'
         continue-on-error: true
         run: |
           echo ""
