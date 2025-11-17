@@ -31,7 +31,7 @@ on:
         description: "S3 bucket for Terraform state"
         required: false
         type: string
-        default: "super-unique-s3-bucket-name-777"
+        default: "completly-unique-s3-bucket-name"
 
 env:
   TF_DIR: './Terraform/helm-deploy'

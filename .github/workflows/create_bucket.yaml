@@ -8,13 +8,13 @@ on:
         required: true
         type: choice
         options:
-          - create
-          - destroy
-        default: create    
+          - Create_Bucket
+          - Destroy_Bucket
+        default: Create_Bucket    
       bucket_name:
         description: "S3 bucket name"
         required: true
-        default: "super-unique-s3-bucket-name-777"
+        default: "completly-unique-s3-bucket-name"
         type: string
       region:
         description: "AWS region"
@@ -70,7 +70,7 @@ jobs:
 
       - name: Check if S3 Bucket Exists
         id: check_bucket
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_Bucket'
         run: |
           if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
@@ -81,18 +81,18 @@ jobs:
           fi
 
       - name: Setup Terraform
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_Bucket'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.0"
 
       - name: Terraform Init
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_Bucket'
         working-directory: ${{ env.WORKING_DIR }}
         run: terraform init
 
       - name: Terraform Plan
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_Bucket'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform plan \
@@ -100,7 +100,7 @@ jobs:
             -var="region=${{ inputs.region }}"
 
       - name: Terraform Apply
-        if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'false'
+        if: inputs.action == 'Create_Bucket' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform apply -auto-approve \
@@ -108,7 +108,7 @@ jobs:
             -var="region=${{ inputs.region }}"
 
       - name: Bucket Already Exists
-        if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'true'
+        if: inputs.action == 'Create_Bucket' && steps.check_bucket.outputs.exists == 'true'
         run: |
           echo "### ⚠️ Bucket Already Exists" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -119,7 +119,7 @@ jobs:
 
       - name: Check if Bucket Exists for Destroy
         id: check_bucket_destroy
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_Bucket'
         run: |
           if aws s3api head-bucket --bucket ${{ inputs.bucket_name }} 2>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
@@ -130,7 +130,7 @@ jobs:
           fi
 
       - name: Disable Versioning
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "Suspending versioning on bucket..."
           aws s3api put-bucket-versioning \
@@ -138,7 +138,7 @@ jobs:
             --versioning-configuration Status=Suspended
 
       - name: List Bucket Contents
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "Checking bucket contents..."
           echo ""
@@ -149,7 +149,7 @@ jobs:
           aws s3api list-object-versions --bucket ${{ inputs.bucket_name }} --output json || echo "No versions"
 
       - name: Delete All Object Versions
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "=========================================="
           echo "Deleting all object versions and delete markers..."
@@ -201,14 +201,14 @@ jobs:
           echo "✅ All versions and markers deleted"
 
       - name: Empty Bucket (Current Objects)
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "Removing any remaining current objects..."
           aws s3 rm s3://${{ inputs.bucket_name }} --recursive || true
           echo "✅ Bucket emptied"
 
       - name: Verify Bucket is Empty
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "Verifying bucket is empty..."
           
@@ -228,28 +228,28 @@ jobs:
           fi
 
       - name: Delete Public Access Block
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         continue-on-error: true
         run: |
           echo "Removing public access block configuration..."
           aws s3api delete-public-access-block --bucket ${{ inputs.bucket_name }} || true
 
       - name: Delete Bucket Encryption
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         continue-on-error: true
         run: |
           echo "Removing encryption configuration..."
           aws s3api delete-bucket-encryption --bucket ${{ inputs.bucket_name }} || true
 
       - name: Delete Bucket
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "Deleting bucket ${{ inputs.bucket_name }}..."
           aws s3api delete-bucket --bucket ${{ inputs.bucket_name }} --region ${{ inputs.region }}
           echo "Bucket deleted successfully!"
 
       - name: Bucket Does Not Exist
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'false'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'false'
         run: |
           echo "### ℹ️ Bucket Does Not Exist" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -258,7 +258,7 @@ jobs:
           echo "The bucket does not exist. Nothing to destroy." >> $GITHUB_STEP_SUMMARY
 
       - name: Destroy Summary
-        if: inputs.action == 'destroy' && steps.check_bucket_destroy.outputs.exists == 'true'
+        if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "### S3 Bucket Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -273,7 +273,7 @@ jobs:
           echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Output Bucket Info
-        if: inputs.action == 'create' && steps.check_bucket.outputs.exists == 'false'
+        if: inputs.action == 'Create_Bucket' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           echo "### S3 Bucket Created! 🚀" >> $GITHUB_STEP_SUMMARY

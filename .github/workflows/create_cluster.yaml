@@ -8,13 +8,13 @@ on:
         required: true
         type: choice
         options:
-          - create
-          - destroy
-        default: create
+          - Create_VPC_EKS
+          - Destroy_VPC_EKS
+        default: Create_VPC_EKS
       bucket_name:
         description: "S3 bucket name"
         required: true
-        default: "super-unique-s3-bucket-name-777"
+        default: "completly-unique-s3-bucket-name"
         type: string
       region:
         description: "AWS region"
@@ -149,7 +149,7 @@ jobs:
           echo "✅ Backend initialized successfully with S3 native state locking!"
 
       - name: Clean Duplicate State Resources
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         continue-on-error: true
         run: |
@@ -160,7 +160,7 @@ jobs:
           echo "✅ State cleaned"
 
       - name: Import Existing IAM Resources
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         continue-on-error: true
         run: |
@@ -245,7 +245,7 @@ jobs:
           echo "=========================================="
 
       - name: Terraform Plan
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform plan \
@@ -258,7 +258,7 @@ jobs:
             -var="bastion_vm_ip=${{ inputs.bastion_vm_ip }}"
 
       - name: Terraform Apply
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           terraform apply -auto-approve \
@@ -272,7 +272,7 @@ jobs:
           echo "Infrastructure deployed successfully!"
 
       - name: Verify State File in S3
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         run: |
           echo "Verifying state file was saved to S3..."
           if aws s3 ls s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate; then
@@ -285,7 +285,7 @@ jobs:
           fi
 
       - name: Verify State File Exists Before Destroy
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         run: |
           echo "=========================================="
           echo "Verifying Remote State File"
@@ -334,7 +334,7 @@ jobs:
           fi
 
       - name: Terraform Destroy
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           echo "=========================================="
@@ -363,7 +363,7 @@ jobs:
           echo "=========================================="
 
       - name: Verify State File After Destroy
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         continue-on-error: true
         run: |
           echo ""
@@ -385,7 +385,7 @@ jobs:
           fi
 
       - name: Configure kubectl
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         continue-on-error: true
         run: |
           aws eks update-kubeconfig \
@@ -394,7 +394,7 @@ jobs:
           echo "⚠️ Note: kubectl commands may fail if GitHub Actions runner IP is not in the allowed list"
 
       - name: Verify Cluster
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         continue-on-error: true
         run: |
           echo "Attempting to verify cluster (may timeout if IP restrictions are enabled)..."
@@ -402,7 +402,7 @@ jobs:
           kubectl get pods --all-namespaces --request-timeout=10s || echo "⚠️ Cannot connect - cluster is IP restricted (this is expected and secure)"
 
       - name: Output Complete Infrastructure
-        if: inputs.action == 'create'
+        if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           echo "### Complete EKS Cluster Deployed! 🚀" >> $GITHUB_STEP_SUMMARY
@@ -460,7 +460,7 @@ jobs:
           echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
       - name: Pre-Destroy Cleanup
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         continue-on-error: true
         run: |
           echo "Performing pre-destroy cleanup..."
@@ -481,7 +481,7 @@ jobs:
           fi
 
       - name: Verify Resources Destroyed
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         continue-on-error: true
         run: |
           echo "=========================================="
@@ -621,7 +621,7 @@ jobs:
           echo "=========================================="
 
       - name: Force Cleanup Orphaned Resources
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         continue-on-error: true
         run: |
           echo "=========================================="
@@ -747,7 +747,7 @@ jobs:
           echo "=========================================="
 
       - name: Destroy Summary
-        if: inputs.action == 'destroy'
+        if: inputs.action == 'Destroy_VPC_EKS'
         run: |
           echo "### Complete EKS Cluster Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -769,4 +769,3 @@ jobs:
           echo "**State File:** Remains in S3 for audit purposes at \`s3://${{ inputs.bucket_name }}/cluster/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All infrastructure resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
-
