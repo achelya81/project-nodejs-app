@@ -1,6 +1,5 @@
 environment: dev
 
-
 deployment:
   name: api
   replicas: 2
