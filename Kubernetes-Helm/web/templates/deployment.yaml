@@ -21,6 +21,11 @@ spec:
         image: {{ .Values.deployment.image.repository }}:{{ .Values.deployment.image.tag }}
         ports:
         - containerPort: {{ .Values.deployment.containerPort }}
+        {{- if .Values.persistence.enabled }}
+        volumeMounts:
+        - name: data
+          mountPath: {{ .Values.persistence.mountPath }}
+        {{- end }}
         env:
         - name: PORT
           valueFrom:
@@ -32,3 +37,9 @@ spec:
             configMapKeyRef:
               name: {{ .Values.configmap.name }}
               key: API_HOST
+      {{- if .Values.persistence.enabled }}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: {{ .Values.deployment.name }}-data
+      {{- end }}

@@ -39,6 +39,8 @@ restart mysql server
  - Remote .state file on s3 bucket - all deployed with terraform with modules
  - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
  - Self-managed Node group: 1 master, 2 worker
+ - Persistent storage with AWS EBS CSI driver (gp3 volumes)
+ - Centralized StorageClass configuration across all Helm charts
 
 
 ```vbnet
@@ -109,6 +111,34 @@ restart mysql server
         │  └──────────────────────────────────┘  │
         └─────────────────────────────────────────┘
 ```
+
+## Kubernetes Helm Charts
+
+The project includes Helm charts with integrated persistent storage using AWS EBS CSI driver:
+
+### Charts
+- **common-storage**: Centralized StorageClass (eks-ebs-gp3) with encryption, 3000 IOPS, 125 MB/s throughput
+- **mysql**: StatefulSet with persistent storage enabled by default (5Gi)
+- **api**: Deployment with optional persistent storage support
+- **web**: Deployment with optional persistent storage support
+- **nodejs-app**: Umbrella chart deploying the complete stack
+
+### Quick Start
+```bash
+cd Kubernetes-Helm/nodejs-app
+helm dependency build
+helm install nodejs-app . --namespace nodejs --create-namespace
+```
+
+### Documentation
+- [README.md](Kubernetes-Helm/README.md) - Overview and quick start
+- [STORAGE-README.md](Kubernetes-Helm/STORAGE-README.md) - Complete storage architecture
+- [DEPLOYMENT-GUIDE.md](Kubernetes-Helm/DEPLOYMENT-GUIDE.md) - Step-by-step deployment
+- [ARCHITECTURE.md](Kubernetes-Helm/ARCHITECTURE.md) - Visual architecture diagrams
+- [EXAMPLES.md](Kubernetes-Helm/EXAMPLES.md) - 15 practical deployment scenarios
+- [VALUES-REFERENCE.md](Kubernetes-Helm/VALUES-REFERENCE.md) - All configurable parameters
+- [CHANGES.md](Kubernetes-Helm/CHANGES.md) - Recent changes and migration guide
+- [INTEGRATION-SUMMARY.md](Kubernetes-Helm/INTEGRATION-SUMMARY.md) - Complete integration summary
 
 ## IAM Roles Architecture
 

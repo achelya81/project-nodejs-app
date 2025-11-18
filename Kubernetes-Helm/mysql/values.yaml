@@ -27,6 +27,6 @@ secret:
     password: "apppassword"
 
 persistence:
-  enabled: true
-  storageClass: "custom-eks-ebs"
+  storageClass: "eks-ebs-storageclass"
   size: "1Gi"
+  reclaimPolicy: "Delete"

@@ -24,3 +24,10 @@ configmap:
 secret:
   name: web-secret
   data: {}
+
+persistence:
+  enabled: false
+  storageClass: "eks-ebs-gp3"
+  size: "1Gi"
+  mountPath: "/app/data"
+  reclaimPolicy: "Delete"

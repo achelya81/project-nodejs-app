@@ -28,3 +28,10 @@ secret:
     dbUser: "appuser"
     dbPassword: "apppassword"
 
+persistence:
+  enabled: false
+  storageClass: "eks-ebs-gp3"
+  size: "1Gi"
+  mountPath: "/app/data"
+  reclaimPolicy: "Delete"
+
