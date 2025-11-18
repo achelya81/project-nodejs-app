@@ -25,9 +25,10 @@ secret:
   name: web-secret
   data: {}
 
-persistence:
-  enabled: false
-  storageClass: "eks-ebs-gp3"
-  size: "1Gi"
-  mountPath: "/app/data"
-  reclaimPolicy: "Delete"
+resources:
+  requests:
+    memory: "64Mi"
+    cpu: "100m"
+  limits:
+    memory: "128Mi"
+    cpu: "250m"
