@@ -1,4 +1,0 @@
-# Reclaim policy for volumes (Delete or Retain)
-# Delete: volumes deleted when PVC is deleted (default)
-# Retain: volumes kept after PVC deletion (manual cleanup required)
-reclaimPolicy: "Delete"
