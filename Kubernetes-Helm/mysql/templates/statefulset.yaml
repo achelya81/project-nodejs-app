@@ -8,6 +8,10 @@ metadata:
 spec:
   serviceName: {{ .Values.service.name }}
   replicas: {{ .Values.statefulset.replicas }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      partition: {{ .Values.statefulset.updateStrategy.partition }}
   selector:
     matchLabels:
       app: {{ .Chart.Name }}

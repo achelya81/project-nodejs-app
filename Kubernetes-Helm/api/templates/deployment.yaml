@@ -8,6 +8,11 @@ metadata:
     environment: {{ .Values.environment }}
 spec:
   replicas: {{ .Values.deployment.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: {{ .Values.deployment.strategy.maxSurge }}
+      maxUnavailable: {{ .Values.deployment.strategy.maxUnavailable }}
   selector:
     matchLabels:
       app: {{ .Chart.Name }}

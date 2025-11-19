@@ -8,6 +8,9 @@ deployment:
     repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/web
     tag: "latest"
   containerPort: 3000
+  strategy:
+    maxSurge: 1
+    maxUnavailable: 0
 
 service:
   name: web-service
@@ -21,9 +24,6 @@ configmap:
     port: "3000"
     apiHost: "http://api-service.nodejs.svc.cluster.local"
 
-secret:
-  name: web-secret
-  data: {}
 
 resources:
   requests:
