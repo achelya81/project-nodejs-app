@@ -37,6 +37,6 @@ resources:
     cpu: "500m"
 
 persistence:
-  storageClass: "eks-ebs-gp3"
-  size: "5Gi"
+  storageClass: "eks-ebs-storageclass"
+  size: "1Gi"
   reclaimPolicy: "Delete"
