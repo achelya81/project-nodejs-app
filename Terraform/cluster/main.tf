@@ -82,36 +82,3 @@ module "eks" {
   ]
 }
 
-
-# Install Metrics-Server for k8 HPA support
-resource "null_resource" "install_metrics_server" {
-  triggers = {
-    cluster_id = module.eks.cluster_id
-  }
-
-  provisioner "local-exec" {
-    command = <<-EOT
-      # Configure kubectl
-      aws eks update-kubeconfig --region ${var.aws_region} --name ${var.cluster_name}
-      
-      # Install Metrics Server
-      kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
-      
-      # Wait for deployment to be created
-      sleep 10
-      
-      # Patch for EKS compatibility (add --kubelet-insecure-tls flag)
-      kubectl patch deployment metrics-server -n kube-system --type='json' \
-        -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
-      
-      # Wait for Metrics Server to be ready
-      kubectl wait --for=condition=available --timeout=120s deployment/metrics-server -n kube-system || true
-      
-      # Verify installation
-      kubectl get deployment metrics-server -n kube-system
-      kubectl get pods -n kube-system -l k8s-app=metrics-server
-    EOT
-  }
-  depends_on = [module.eks]
-}
-

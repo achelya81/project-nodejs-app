@@ -107,8 +107,3 @@ output "node_group_status" {
   value       = module.eks.node_group_status
 }
 
-# Metrics Server Output
-output "metrics_server_installed" {
-  description = "Indicates that Metrics Server installation was triggered for HPA support"
-  value       = "Metrics Server installed in kube-system namespace"
-}
