@@ -2,7 +2,6 @@ environment: dev
 
 deployment:
   name: api
-  replicas: 2
   image: 
     repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/api
     tag: "latest"

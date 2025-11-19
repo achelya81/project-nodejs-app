@@ -10,23 +10,28 @@ statefulset:
   updateStrategy:
     partition: 0
 
-service:
-  name: mysql-service
-  type: ClusterIP
-  port: 3306
-  targetPort: 3306
+secret:
+  name: mysql-secret
+  data:
+    rootPassword: "rootpassword"
+    user: "some_user"
+    password: "some_password"
 
 configmap:
   name: mysql-config
   data:
     database: "myapp"
 
-secret:
-  name: mysql-secret
-  data:
-    rootPassword: "rootpassword"
-    user: "appuser"
-    password: "apppassword"
+persistence:
+  storageClass: "eks-ebs-storageclass"
+  size: "1Gi"
+  reclaimPolicy: "Delete"
+
+service:
+  name: mysql-service
+  type: ClusterIP
+  port: 3306
+  targetPort: 3306
 
 resources:
   requests:
@@ -36,7 +41,3 @@ resources:
     memory: "512Mi"
     cpu: "500m"
 
-persistence:
-  storageClass: "eks-ebs-storageclass"
-  size: "1Gi"
-  reclaimPolicy: "Delete"
