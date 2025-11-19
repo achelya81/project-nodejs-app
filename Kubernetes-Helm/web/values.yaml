@@ -49,3 +49,4 @@ hpa:
       - type: Percent
         value: 20
         periodSeconds: 15
+
