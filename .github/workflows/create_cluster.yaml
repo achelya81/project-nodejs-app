@@ -443,6 +443,10 @@ jobs:
           echo "**Desired Size:** ${{ inputs.node_desired_size }}" >> $GITHUB_STEP_SUMMARY
           echo "**Disk Size:** ${{ inputs.node_disk_size }} GiB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Cluster Add-ons" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Metrics Server:** Installed (for HPA support)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **EBS CSI Driver:** Configured (for persistent volumes)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Access" >> $GITHUB_STEP_SUMMARY
           echo "**🔒 Cluster is IP-restricted for security**" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

@@ -169,69 +169,52 @@ jobs:
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
           echo "✅ Namespace ready"
 
-      - name: Install Metrics Server
+      - name: Verify Metrics Server
         if: inputs.action == 'Deploy_Application'
         run: |
           echo "=========================================="
-          echo "Installing Metrics Server for HPA"
+          echo "Verifying Metrics Server (installed by Terraform)"
           echo "=========================================="
           
-          # Check if Metrics Server is already installed
-          if kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
-            echo "ℹ️ Metrics Server already exists"
-            CURRENT_STATUS=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
-            
-            if [ "$CURRENT_STATUS" = "True" ]; then
-              echo "✅ Metrics Server is already running and healthy"
-            else
-              echo "⚠️ Metrics Server exists but not healthy, reinstalling..."
-              kubectl delete deployment metrics-server -n kube-system --ignore-not-found=true
-              sleep 5
-            fi
-          fi
-          
-          # Install or reinstall Metrics Server
+          # Check if Metrics Server is installed
           if ! kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
-            echo "Installing Metrics Server..."
-            kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
-            
-            echo "Waiting for Metrics Server deployment to be created..."
-            sleep 10
-            
-            # Patch for EKS/self-signed certificates
-            echo "Patching Metrics Server for EKS compatibility..."
-            kubectl patch deployment metrics-server -n kube-system --type='json' \
-              -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
-            
-            echo "✅ Metrics Server installed and patched"
+            echo "❌ ERROR: Metrics Server not found!"
+            echo "Metrics Server should have been installed during cluster creation."
+            echo "Please run the create_cluster workflow to install Metrics Server."
+            exit 1
           fi
           
-          # Wait for Metrics Server to be ready
-          echo ""
-          echo "Waiting for Metrics Server to be ready..."
-          kubectl wait --for=condition=available --timeout=120s deployment/metrics-server -n kube-system
+          echo "✅ Metrics Server deployment found"
+          
+          # Check Metrics Server status
+          CURRENT_STATUS=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
+          
+          if [ "$CURRENT_STATUS" = "True" ]; then
+            echo "✅ Metrics Server is running and healthy"
+          else
+            echo "⚠️ Metrics Server exists but not healthy yet"
+            echo "Waiting for Metrics Server to become ready..."
+            kubectl wait --for=condition=available --timeout=60s deployment/metrics-server -n kube-system || true
+          fi
           
           # Verify Metrics Server is working
           echo ""
           echo "Verifying Metrics Server functionality..."
-          for i in {1..12}; do
+          for i in {1..6}; do
             if kubectl top nodes 2>/dev/null; then
-              echo "✅ Metrics Server is operational"
+              echo "✅ Metrics Server is operational and collecting metrics"
               break
             else
-              echo "Attempt $i/12: Waiting for metrics to be available..."
-              sleep 5
+              echo "Attempt $i/6: Waiting for metrics to be available..."
+              sleep 10
             fi
             
-            if [ $i -eq 12 ]; then
-              echo "⚠️ Metrics Server installed but metrics not yet available"
-              echo "This is normal - metrics will be available shortly"
+            if [ $i -eq 6 ]; then
+              echo "⚠️ Metrics not yet available (this is normal for new deployments)"
+              echo "Metrics will be available within 1-2 minutes"
               echo ""
               echo "Metrics Server pods:"
               kubectl get pods -n kube-system -l k8s-app=metrics-server
-              echo ""
-              echo "Metrics Server logs:"
-              kubectl logs -n kube-system -l k8s-app=metrics-server --tail=20
             fi
           done
           
@@ -240,7 +223,7 @@ jobs:
           kubectl get deployment metrics-server -n kube-system
           kubectl get pods -n kube-system -l k8s-app=metrics-server
           echo ""
-          echo "✅ Metrics Server setup complete - HPA will be able to collect metrics"
+          echo "✅ Metrics Server verification complete - HPA will be able to collect metrics"
 
       - name: Clean Up Existing Deployments
         if: inputs.action == 'Deploy_Application'

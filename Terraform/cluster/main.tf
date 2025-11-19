@@ -1,6 +1,5 @@
 terraform {
   required_version = ">= 1.0"
-
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -8,6 +7,7 @@ terraform {
     }
   }
 }
+
 
 provider "aws" {
   region = var.aws_region
@@ -26,7 +26,6 @@ module "vpc" {
   enable_dns_support    = var.enable_dns_support
   cluster_name          = var.cluster_name
   allowed_ingress_ports = var.ingress_ports
-
   tags = local.vpc_tags
 }
 
@@ -76,13 +75,43 @@ module "eks" {
   public_access_cidrs        = var.bastion_vm_ip != "" ? concat([var.bastion_vm_ip], var.github_actions_cidrs) : var.github_actions_cidrs
   cluster_creator_user       = var.cluster_creator_user
   bastion_vm_role_name       = var.bastion_vm_role_name
-
-  tags = local.common_tags
-
+  tags                       = local.common_tags
   depends_on = [
     module.vpc,
     module.iam_roles_basic
   ]
 }
 
+
+# Install Metrics-Server for k8 HPA support
+resource "null_resource" "install_metrics_server" {
+  triggers = {
+    cluster_id = module.eks.cluster_id
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      # Configure kubectl
+      aws eks update-kubeconfig --region ${var.aws_region} --name ${var.cluster_name}
+      
+      # Install Metrics Server
+      kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+      
+      # Wait for deployment to be created
+      sleep 10
+      
+      # Patch for EKS compatibility (add --kubelet-insecure-tls flag)
+      kubectl patch deployment metrics-server -n kube-system --type='json' \
+        -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
+      
+      # Wait for Metrics Server to be ready
+      kubectl wait --for=condition=available --timeout=120s deployment/metrics-server -n kube-system || true
+      
+      # Verify installation
+      kubectl get deployment metrics-server -n kube-system
+      kubectl get pods -n kube-system -l k8s-app=metrics-server
+    EOT
+  }
+  depends_on = [module.eks]
+}
 
