@@ -35,16 +35,16 @@ hpa:
   name: web-hpa
   minReplicas: 1
   maxReplicas: 5
-  targetCPUUtilizationPercentage: 50
+  targetCPUUtilizationPercentage: 30
   targetMemoryUtilizationPercentage: 90
   scaleUp:
-    stabilizationWindowSeconds: 0
+    stabilizationWindowSeconds: 30
     policies:
       - type: Percent
-        value: 100
+        value: 95
         periodSeconds: 15
   scaleDown:
-    stabilizationWindowSeconds: 300
+    stabilizationWindowSeconds: 30
     policies:
       - type: Percent
         value: 50
