@@ -40,3 +40,9 @@ resources:
     memory: "128Mi"
     cpu: "250m"
 
+hpa:
+  name: api-hpa
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 50
+  targetMemoryUtilizationPercentage: 80

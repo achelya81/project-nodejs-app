@@ -31,3 +31,10 @@ resources:
   limits:
     memory: "128Mi"
     cpu: "250m"
+
+hpa:
+  name: web-hpa
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 50
+  targetMemoryUtilizationPercentage: 80
