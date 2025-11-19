@@ -47,5 +47,5 @@ hpa:
     stabilizationWindowSeconds: 30
     policies:
       - type: Percent
-        value: 50
+        value: 20
         periodSeconds: 15

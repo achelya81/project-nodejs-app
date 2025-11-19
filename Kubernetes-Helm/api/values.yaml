@@ -40,7 +40,7 @@ resources:
     cpu: "250m"
 
 hpa:
-  name: web-hpa
+  name: api-hpa
   minReplicas: 1
   maxReplicas: 5
   targetCPUUtilizationPercentage: 30
@@ -55,5 +55,5 @@ hpa:
     stabilizationWindowSeconds: 30
     policies:
       - type: Percent
-        value: 50
+        value: 20
         periodSeconds: 15
