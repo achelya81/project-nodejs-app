@@ -2,5 +2,5 @@ apiVersion: v2
 name: web
 description: A Helm chart for web application
 type: application
-appVersion: "1.0.0"
-version: 0.0.2
+appVersion: "0.0.2"
+version: 0.0.3

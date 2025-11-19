@@ -7,16 +7,16 @@ deployment:
     repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/api
     tag: "latest"
   containerPort: 3000
-  # Rolling update strategy
+  # Rolling updates startegy  
   strategy:
     maxSurge: 1
     maxUnavailable: 0
 
-service:
-  name: api-service
-  type: LoadBalancer
-  port: 80
-  targetPort: 3000
+secret:
+  name: api-secret
+  data:
+    dbUser: "appuser"
+    dbPassword: "apppassword"
 
 configmap:
   name: api-config
@@ -26,11 +26,11 @@ configmap:
     dbHost: "mysql-service.nodejs.svc.cluster.local"
     dbPort: "3306"
 
-secret:
-  name: api-secret
-  data:
-    dbUser: "appuser"
-    dbPassword: "apppassword"
+service:
+  name: api-service
+  type: LoadBalancer
+  port: 80
+  targetPort: 3000
 
 resources:
   requests:
