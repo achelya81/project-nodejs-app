@@ -406,38 +406,6 @@ jobs:
           kubectl get nodes --request-timeout=10s || echo "⚠️ Cannot connect - cluster is IP restricted (this is expected and secure)"
           kubectl get pods --all-namespaces --request-timeout=10s || echo "⚠️ Cannot connect - cluster is IP restricted (this is expected and secure)"
 
-      - name: Install Metrics Server
-        if: inputs.action == 'Create_VPC_EKS'
-        run: |
-          echo "=========================================="
-          echo "Installing Metrics Server for HPA Support"
-          echo "=========================================="
-          
-          # Install Metrics Server
-          echo "Installing Metrics Server..."
-          kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
-          
-          # Wait for deployment to be created
-          echo "Waiting for deployment to be created..."
-          sleep 10
-          
-          # Patch for EKS compatibility (add --kubelet-insecure-tls flag)
-          echo "Patching Metrics Server for EKS compatibility..."
-          kubectl patch deployment metrics-server -n kube-system --type='json' \
-            -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
-          
-          # Wait for Metrics Server to be ready
-          echo "Waiting for Metrics Server to be ready..."
-          kubectl wait --for=condition=available --timeout=120s deployment/metrics-server -n kube-system || true
-          
-          # Verify installation
-          echo ""
-          echo "Metrics Server Status:"
-          kubectl get deployment metrics-server -n kube-system
-          kubectl get pods -n kube-system -l k8s-app=metrics-server
-          echo ""
-          echo "✅ Metrics Server installed successfully"
-
       - name: Output Complete Infrastructure
         if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
@@ -476,7 +444,7 @@ jobs:
           echo "**Disk Size:** ${{ inputs.node_disk_size }} GiB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Cluster Add-ons" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Metrics Server:** Installed (for HPA support)" >> $GITHUB_STEP_SUMMARY
+          echo "- ⏳ **Metrics Server:** Will be installed on first app deployment (for HPA support)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **EBS CSI Driver:** Configured (for persistent volumes)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Access" >> $GITHUB_STEP_SUMMARY
