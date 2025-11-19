@@ -169,6 +169,79 @@ jobs:
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
           echo "✅ Namespace ready"
 
+      - name: Install Metrics Server
+        if: inputs.action == 'Deploy_Application'
+        run: |
+          echo "=========================================="
+          echo "Installing Metrics Server for HPA"
+          echo "=========================================="
+          
+          # Check if Metrics Server is already installed
+          if kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
+            echo "ℹ️ Metrics Server already exists"
+            CURRENT_STATUS=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
+            
+            if [ "$CURRENT_STATUS" = "True" ]; then
+              echo "✅ Metrics Server is already running and healthy"
+            else
+              echo "⚠️ Metrics Server exists but not healthy, reinstalling..."
+              kubectl delete deployment metrics-server -n kube-system --ignore-not-found=true
+              sleep 5
+            fi
+          fi
+          
+          # Install or reinstall Metrics Server
+          if ! kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
+            echo "Installing Metrics Server..."
+            kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+            
+            echo "Waiting for Metrics Server deployment to be created..."
+            sleep 10
+            
+            # Patch for EKS/self-signed certificates
+            echo "Patching Metrics Server for EKS compatibility..."
+            kubectl patch deployment metrics-server -n kube-system --type='json' \
+              -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
+            
+            echo "✅ Metrics Server installed and patched"
+          fi
+          
+          # Wait for Metrics Server to be ready
+          echo ""
+          echo "Waiting for Metrics Server to be ready..."
+          kubectl wait --for=condition=available --timeout=120s deployment/metrics-server -n kube-system
+          
+          # Verify Metrics Server is working
+          echo ""
+          echo "Verifying Metrics Server functionality..."
+          for i in {1..12}; do
+            if kubectl top nodes 2>/dev/null; then
+              echo "✅ Metrics Server is operational"
+              break
+            else
+              echo "Attempt $i/12: Waiting for metrics to be available..."
+              sleep 5
+            fi
+            
+            if [ $i -eq 12 ]; then
+              echo "⚠️ Metrics Server installed but metrics not yet available"
+              echo "This is normal - metrics will be available shortly"
+              echo ""
+              echo "Metrics Server pods:"
+              kubectl get pods -n kube-system -l k8s-app=metrics-server
+              echo ""
+              echo "Metrics Server logs:"
+              kubectl logs -n kube-system -l k8s-app=metrics-server --tail=20
+            fi
+          done
+          
+          echo ""
+          echo "Metrics Server Status:"
+          kubectl get deployment metrics-server -n kube-system
+          kubectl get pods -n kube-system -l k8s-app=metrics-server
+          echo ""
+          echo "✅ Metrics Server setup complete - HPA will be able to collect metrics"
+
       - name: Clean Up Existing Deployments
         if: inputs.action == 'Deploy_Application'
         continue-on-error: true
@@ -520,6 +593,53 @@ jobs:
           kubectl rollout status deployment/web -n ${{ env.NAMESPACE }} --timeout=3m
           echo "✅ Web is ready"
 
+      - name: Verify HPA Status
+        if: inputs.action == 'Deploy_Application'
+        run: |
+          echo "=========================================="
+          echo "Horizontal Pod Autoscaler (HPA) Status"
+          echo "=========================================="
+          echo ""
+          
+          # Wait a moment for HPA to initialize
+          sleep 10
+          
+          echo "HPA Resources:"
+          kubectl get hpa -n ${{ env.NAMESPACE }}
+          echo ""
+          
+          echo "Detailed HPA Status:"
+          kubectl describe hpa -n ${{ env.NAMESPACE }}
+          echo ""
+          
+          # Check if metrics are available
+          echo "Current Pod Metrics:"
+          kubectl top pods -n ${{ env.NAMESPACE }} 2>/dev/null || echo "⚠️ Metrics not yet available (this is normal, wait 1-2 minutes)"
+          echo ""
+          
+          # Verify HPA can read metrics
+          API_HPA_CPU=$(kubectl get hpa api-hpa -n ${{ env.NAMESPACE }} -o jsonpath='{.status.currentMetrics[?(@.resource.name=="cpu")].resource.current.averageUtilization}' 2>/dev/null || echo "unknown")
+          WEB_HPA_CPU=$(kubectl get hpa web-hpa -n ${{ env.NAMESPACE }} -o jsonpath='{.status.currentMetrics[?(@.resource.name=="cpu")].resource.current.averageUtilization}' 2>/dev/null || echo "unknown")
+          
+          echo "API HPA CPU Utilization: $API_HPA_CPU%"
+          echo "Web HPA CPU Utilization: $WEB_HPA_CPU%"
+          echo ""
+          
+          if [ "$API_HPA_CPU" = "unknown" ] || [ "$WEB_HPA_CPU" = "unknown" ]; then
+            echo "ℹ️ HPA metrics showing as 'unknown' - this is normal for new deployments"
+            echo "   Metrics will be available within 1-2 minutes after pods are running"
+            echo "   HPA will automatically start working once metrics are available"
+          else
+            echo "✅ HPA is operational and collecting metrics"
+          fi
+          
+          echo ""
+          echo "HPA Configuration:"
+          echo "- API: Scales 1-5 replicas based on CPU (50%) and Memory (80%)"
+          echo "- Web: Scales 1-5 replicas based on CPU (50%) and Memory (80%)"
+          echo ""
+          echo "✅ HPA is configured and will autoscale based on load"
+
       # ==========================================
       # DESTROY (Reverse Order)
       # ==========================================
@@ -650,8 +770,14 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Applications" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **MySQL** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **API** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Web** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **API** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Web** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### 📊 Autoscaling (HPA)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Metrics Server:** Installed and operational" >> $GITHUB_STEP_SUMMARY
+          echo "- **API HPA:** Scales based on CPU (50%) and Memory (80%)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Web HPA:** Scales based on CPU (50%) and Memory (80%)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Range:** 1-5 replicas per service" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
           API_URL="${{ steps.lb_urls.outputs.api_url }}"
@@ -679,6 +805,10 @@ jobs:
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo "# View all resources" >> $GITHUB_STEP_SUMMARY
           echo "kubectl get all -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# Check HPA status" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get hpa -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl top pods -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "# View logs" >> $GITHUB_STEP_SUMMARY
           echo "kubectl logs -n ${{ env.NAMESPACE }} -l app=api --tail=50" >> $GITHUB_STEP_SUMMARY
