@@ -14,8 +14,8 @@ deployment:
 secret:
   name: api-secret
   data:
-    dbUser: "appuser"
-    dbPassword: "apppassword"
+    dbUser: "some_user"
+    dbPassword: "some_password"
 
 configmap:
   name: api-config
