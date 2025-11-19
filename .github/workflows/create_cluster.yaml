@@ -444,7 +444,6 @@ jobs:
           echo "**Disk Size:** ${{ inputs.node_disk_size }} GiB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Cluster Add-ons" >> $GITHUB_STEP_SUMMARY
-          echo "- ⏳ **Metrics Server:** Will be installed on first app deployment (for HPA support)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **EBS CSI Driver:** Configured (for persistent volumes)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Access" >> $GITHUB_STEP_SUMMARY
