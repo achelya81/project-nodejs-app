@@ -36,7 +36,7 @@ podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
             }
 
             stage("Docker Push") {
-                
+            sh "docker push -t liken01else/api:1.0.0 ."    
             }
         }
     }
