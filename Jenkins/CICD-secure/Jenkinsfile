@@ -71,13 +71,13 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
                         export AWS_REGION=${params.AWS_REGION}
                         export ECR_REPO_FULL=${params.ECR_REPO}/${params.IMAGE_NAME}
                         
-                        if aws ecr describe-repositories --repository-names \${ECR_REPO_FULL} --region \${AWS_REGION} 2>/dev/null; then
-                        else
+                        if ! aws ecr describe-repositories --repository-names "\${ECR_REPO_FULL}" --region "\${AWS_REGION}" 2>/dev/null; then
                             aws ecr create-repository \\
-                                --repository-name \${ECR_REPO_FULL} \\
-                                --region \${AWS_REGION} \\
+                                --repository-name "\${ECR_REPO_FULL}" \\
+                                --region "\${AWS_REGION}" \\
                                 --image-scanning-configuration scanOnPush=true \\
                                 --encryption-configuration encryptionType=AES256
+                            echo "Repository created: \${ECR_REPO_FULL}"
                         fi
                         """
                     }
