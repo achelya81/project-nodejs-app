@@ -7,18 +7,21 @@ metadata:
   name: docker
 spec:
   containers:
-  - command:
-    - sleep
-    - "3600"
-    image: docker
-    name: docker
+  - name: docker
+    image: docker:latest
+    command:
+    - cat
+    tty: true
     volumeMounts:
     - mountPath: /var/run/docker.sock
-      name: docker
+      name: docker-sock
+    securityContext:
+      privileged: true
   volumes:
-  - name: docker
+  - name: docker-sock
     hostPath:
       path: /var/run/docker.sock
+      type: Socket
 '''
 
 
@@ -32,6 +35,7 @@ podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
             }
   
             withCredentials([usernamePassword(credentialsId: 'docker-creds', passwordVariable: 'DOCKER_PASSWORD', usernameVariable: 'DOCKER_USER')]) {
+                
                 stage("Docker Login"){
                 sh "docker login -u ${DOCKER_USER} -p ${DOCKER_PASSWORD}"
                 }
