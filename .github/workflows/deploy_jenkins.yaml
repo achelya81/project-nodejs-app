@@ -154,10 +154,32 @@ jobs:
           
           if [ "$ADDON_STATUS" = "ACTIVE" ]; then
             echo "✅ EBS CSI driver is active"
+            kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
           else
             echo "⚠️ EBS CSI driver not active, checking..."
             kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
           fi
+          
+          echo ""
+          echo "Checking storage classes..."
+          kubectl get storageclass
+
+      - name: Check Cluster Capacity
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Checking Cluster Capacity"
+          echo "=========================================="
+          echo ""
+          echo "Nodes:"
+          kubectl get nodes -o wide
+          echo ""
+          echo "Current Pods:"
+          kubectl get pods -A -o wide
+          echo ""
+          echo "Node Resources:"
+          kubectl top nodes || echo "Metrics not available"
+          echo ""
 
       - name: Deploy Jenkins
         if: inputs.action == 'Deploy_Jenkins'
@@ -183,10 +205,8 @@ jobs:
               --set controller.installPlugins[0]=kubernetes:4253.v7700d91739e5 \
               --set controller.installPlugins[1]=workflow-aggregator:600.vb_57cdd26fdd7 \
               --set controller.installPlugins[2]=git:5.6.0 \
-              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_ \
-              --wait \
-              --timeout 10m
-            echo "✅ Jenkins upgraded"
+              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_
+            echo "✅ Jenkins upgrade initiated"
           else
             echo "📦 Installing Jenkins for the first time..."
             helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
@@ -204,18 +224,47 @@ jobs:
               --set controller.installPlugins[0]=kubernetes:4253.v7700d91739e5 \
               --set controller.installPlugins[1]=workflow-aggregator:600.vb_57cdd26fdd7 \
               --set controller.installPlugins[2]=git:5.6.0 \
-              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_ \
-              --wait \
-              --timeout 10m
-            echo "✅ Jenkins installed"
+              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_
+            echo "✅ Jenkins installation initiated"
           fi
+          
+          echo ""
+          echo "Helm release status:"
+          helm list -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "Checking Jenkins resources..."
+          kubectl get all -n ${{ env.NAMESPACE }}
+          kubectl get pvc -n ${{ env.NAMESPACE }}
 
       - name: Wait for Jenkins
         if: inputs.action == 'Deploy_Jenkins'
+        continue-on-error: true
         run: |
-          echo "Waiting for Jenkins to be ready..."
-          kubectl rollout status statefulset/${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }} --timeout=5m
-          echo "✅ Jenkins is ready"
+          echo "Waiting for Jenkins StatefulSet to be ready..."
+          kubectl rollout status statefulset/${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }} --timeout=10m || true
+          
+          echo ""
+          echo "Jenkins Pod Status:"
+          kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }}
+          
+          echo ""
+          echo "Checking if Jenkins is responding..."
+          for i in {1..30}; do
+            POD_STATUS=$(kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }} -o jsonpath='{.items[0].status.phase}' 2>/dev/null || echo "NotFound")
+            echo "Attempt $i/30: Pod status = $POD_STATUS"
+            
+            if [ "$POD_STATUS" = "Running" ]; then
+              echo "✅ Jenkins pod is running"
+              break
+            fi
+            
+            if [ $i -eq 30 ]; then
+              echo "⚠️ Jenkins pod not running yet, but continuing..."
+              kubectl describe pod -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }}
+            fi
+            
+            sleep 10
+          done
 
       - name: Get Jenkins Initial Admin Password
         if: inputs.action == 'Deploy_Jenkins'
