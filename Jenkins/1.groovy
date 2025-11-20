@@ -17,7 +17,7 @@ spec:
 
 podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
 
-    node {
+    node("docker") {
         stage("Checkout SCM") {
             git branch: 'main', url: 'https://github.com/K8-Team/api.git'
         }
