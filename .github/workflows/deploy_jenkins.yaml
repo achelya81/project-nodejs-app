@@ -1,0 +1,364 @@
+name: Deploy Jenkins with Official Helm Chart
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - Deploy_Jenkins
+          - Destroy_Jenkins
+        default: Deploy_Jenkins
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      cluster_name:
+        description: "EKS cluster name"
+        required: true
+        type: string
+        default: "my-eks-cluster"
+      storage_size:
+        description: "Jenkins storage size"
+        required: false
+        type: string
+        default: "5Gi"
+
+env:
+  NAMESPACE: 'jenkins'
+  HELM_REPO: 'https://charts.jenkins.io'
+  HELM_CHART: 'jenkins/jenkins'
+  RELEASE_NAME: 'jenkins'
+
+jobs:
+  deploy-jenkins:
+    name: Deploy Jenkins
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-JenkinsDeploy-${{ github.run_id }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "✅ AWS Account: $ACCOUNT_ID"
+
+      - name: Verify EKS Cluster
+        run: |
+          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
+            echo "✅ EKS cluster found"
+          else
+            echo "❌ EKS cluster not found"
+            exit 1
+          fi
+
+      - name: Get Runner IP and Setup Access
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          echo "✅ Runner IP: $RUNNER_IP"
+          
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json | jq -c .)
+          echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
+          
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
+          aws eks update-cluster-config \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
+          aws eks wait cluster-active \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }}
+          echo "✅ Cluster access updated"
+
+      - name: Create EKS Access Entry
+        continue-on-error: true
+        run: |
+          ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
+          aws eks create-access-entry \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --type STANDARD \
+            --region ${{ inputs.region }} 2>/dev/null || echo "Access entry exists"
+          aws eks associate-access-policy \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+            --access-scope type=cluster \
+            --region ${{ inputs.region }} 2>/dev/null || true
+
+      - name: Add Jenkins Helm Repository
+        run: |
+          helm repo add jenkins ${{ env.HELM_REPO }}
+          helm repo update
+          echo "✅ Jenkins Helm repository added"
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "✅ kubectl configured"
+
+      - name: Create Namespace
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || echo "Namespace exists"
+          kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-name- --overwrite 2>/dev/null || true
+          kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
+          echo "✅ Namespace ready"
+
+      - name: Fix EBS CSI Driver
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Verifying EBS CSI Driver"
+          echo "=========================================="
+          
+          ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/Role-CSIdriverECRtoEBS"
+          
+          ADDON_STATUS=$(aws eks describe-addon \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --addon-name aws-ebs-csi-driver \
+            --region ${{ inputs.region }} \
+            --query 'addon.status' \
+            --output text 2>/dev/null || echo "NOT_FOUND")
+          
+          if [ "$ADDON_STATUS" = "ACTIVE" ]; then
+            echo "✅ EBS CSI driver is active"
+          else
+            echo "⚠️ EBS CSI driver not active, checking..."
+            kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
+          fi
+
+      - name: Deploy Jenkins
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Deploying Jenkins with Official Helm Chart"
+          echo "=========================================="
+          
+          # Check if Jenkins is already installed
+          if helm list -n ${{ env.NAMESPACE }} | grep -q ${{ env.RELEASE_NAME }}; then
+            echo "📦 Jenkins already installed, upgrading..."
+            helm upgrade ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
+              --namespace ${{ env.NAMESPACE }} \
+              --set controller.serviceType=LoadBalancer \
+              --set controller.serviceAnnotations."service\.beta\.kubernetes\.io/aws-load-balancer-type"="nlb" \
+              --set persistence.enabled=true \
+              --set persistence.storageClass=eks-ebs-storageclass \
+              --set persistence.size=${{ inputs.storage_size }} \
+              --set controller.resources.requests.memory=1Gi \
+              --set controller.resources.requests.cpu=500m \
+              --set controller.resources.limits.memory=2Gi \
+              --set controller.resources.limits.cpu=1000m \
+              --set controller.installPlugins[0]=kubernetes:4253.v7700d91739e5 \
+              --set controller.installPlugins[1]=workflow-aggregator:600.vb_57cdd26fdd7 \
+              --set controller.installPlugins[2]=git:5.6.0 \
+              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_ \
+              --wait \
+              --timeout 10m
+            echo "✅ Jenkins upgraded"
+          else
+            echo "📦 Installing Jenkins for the first time..."
+            helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
+              --namespace ${{ env.NAMESPACE }} \
+              --create-namespace \
+              --set controller.serviceType=LoadBalancer \
+              --set controller.serviceAnnotations."service\.beta\.kubernetes\.io/aws-load-balancer-type"="nlb" \
+              --set persistence.enabled=true \
+              --set persistence.storageClass=eks-ebs-storageclass \
+              --set persistence.size=${{ inputs.storage_size }} \
+              --set controller.resources.requests.memory=1Gi \
+              --set controller.resources.requests.cpu=500m \
+              --set controller.resources.limits.memory=2Gi \
+              --set controller.resources.limits.cpu=1000m \
+              --set controller.installPlugins[0]=kubernetes:4253.v7700d91739e5 \
+              --set controller.installPlugins[1]=workflow-aggregator:600.vb_57cdd26fdd7 \
+              --set controller.installPlugins[2]=git:5.6.0 \
+              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_ \
+              --wait \
+              --timeout 10m
+            echo "✅ Jenkins installed"
+          fi
+
+      - name: Wait for Jenkins
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "Waiting for Jenkins to be ready..."
+          kubectl rollout status statefulset/${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }} --timeout=5m
+          echo "✅ Jenkins is ready"
+
+      - name: Get Jenkins Initial Admin Password
+        if: inputs.action == 'Deploy_Jenkins'
+        id: jenkins_password
+        continue-on-error: true
+        run: |
+          echo "=========================================="
+          echo "Jenkins Initial Setup"
+          echo "=========================================="
+          echo ""
+          echo "Retrieving initial admin password..."
+          
+          # Get password from Kubernetes secret (official chart stores it there)
+          ADMIN_PASSWORD=$(kubectl get secret -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }} -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode)
+          
+          if [ -n "$ADMIN_PASSWORD" ]; then
+            echo "admin_password=$ADMIN_PASSWORD" >> $GITHUB_OUTPUT
+            echo "✅ Initial admin password retrieved"
+            echo ""
+            echo "Username: admin"
+            echo "Password: $ADMIN_PASSWORD"
+          else
+            echo "⚠️ Password not yet available"
+          fi
+
+      - name: Destroy Jenkins
+        if: inputs.action == 'Destroy_Jenkins'
+        continue-on-error: true
+        run: |
+          echo "Uninstalling Jenkins..."
+          helm uninstall ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }}
+          echo "✅ Jenkins uninstalled"
+
+      - name: Clean Up PVCs
+        if: inputs.action == 'Destroy_Jenkins'
+        continue-on-error: true
+        run: |
+          kubectl delete pvc -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }} --ignore-not-found=true
+          echo "✅ PVCs cleaned up"
+
+      - name: Delete Namespace
+        if: inputs.action == 'Destroy_Jenkins'
+        continue-on-error: true
+        run: |
+          echo "Deleting namespace ${{ env.NAMESPACE }}..."
+          kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
+          echo "✅ Namespace deleted"
+
+      - name: Verify Deployment
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Jenkins Deployment Status"
+          echo "=========================================="
+          echo ""
+          kubectl get all -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "Services (LoadBalancers):"
+          kubectl get svc -n ${{ env.NAMESPACE }}
+
+      - name: Get LoadBalancer URL
+        if: inputs.action == 'Deploy_Jenkins'
+        id: lb_url
+        continue-on-error: true
+        run: |
+          echo "Waiting for LoadBalancer to be provisioned..."
+          sleep 60
+          
+          JENKINS_URL=$(kubectl get svc ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+          
+          echo "jenkins_url=$JENKINS_URL" >> $GITHUB_OUTPUT
+          
+          echo ""
+          echo "=========================================="
+          echo "Jenkins Access URL"
+          echo "=========================================="
+          echo "Jenkins:  http://$JENKINS_URL"
+          echo "=========================================="
+
+      - name: Deployment Summary
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "### 🚀 Jenkins Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Application" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Jenkins** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Persistent Storage** (10Gi EBS volume)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          JENKINS_URL="${{ steps.lb_url.outputs.jenkins_url }}"
+          
+          if [ "$JENKINS_URL" != "pending" ]; then
+            echo "#### 🌐 Access URL (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**Jenkins:** [http://$JENKINS_URL](http://$JENKINS_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Click the link above to access Jenkins!" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "#### ⏳ LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
+            echo "AWS LoadBalancer is being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Run this command to get the URL:" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+            echo "kubectl get svc jenkins-service -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Initial Setup" >> $GITHUB_STEP_SUMMARY
+          echo "**Username:** \`admin\`" >> $GITHUB_STEP_SUMMARY
+          
+          ADMIN_PASSWORD="${{ steps.jenkins_password.outputs.admin_password }}"
+          if [ -n "$ADMIN_PASSWORD" ]; then
+            echo "**Password:** \`$ADMIN_PASSWORD\`" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Get the admin password:" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+            echo "kubectl get secret -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }} -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Destroy Summary
+        if: inputs.action == 'Destroy_Jenkins'
+        run: |
+          echo "### 🗑️ Jenkins Destroyed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Jenkins has been removed from the cluster." >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore Original CIDRs
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f /tmp/original_cidrs.json ]; then
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            aws eks update-cluster-config \
+              --name ${{ inputs.cluster_name }} \
+              --region ${{ inputs.region }} \
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
+            echo "✅ CIDRs restored"
+          fi
