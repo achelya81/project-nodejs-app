@@ -36,7 +36,7 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
                 stage("Build and Push to ECR with Kaniko") {
                     sh """
                     export AWS_REGION=us-east-1
-                    export ECR_REPO=nodejs-nyan-app/api
+                    export ECR_REPO=nodejs-nyan-app-jenkins/api
                     export ECR_REGISTRY=${AWS_ACCOUNT_ID}.dkr.ecr.\${AWS_REGION}.amazonaws.com
                     
                     echo "=========================================="
