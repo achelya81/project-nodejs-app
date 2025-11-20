@@ -20,6 +20,18 @@ spec:
       limits:
         memory: "512Mi"
         cpu: "500m"
+  - name: aws-cli
+    image: amazon/aws-cli:latest
+    command:
+    - cat
+    tty: true
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "256Mi"
+        cpu: "200m"
 '''
 
 podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
@@ -33,8 +45,32 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
 
             withCredentials([string(credentialsId: 'ecr-creds', variable: 'AWS_ACCOUNT_ID')]) {
                 
+                stage("Create ECR Repository") {
+                    container("aws-cli") {
+                        sh """
+                        export AWS_REGION=us-east-1
+                        export ECR_REPO=nodejs-nyan-app-jenkins/api
+                        
+                        echo "Checking if ECR repository exists..."
+                        
+                        if aws ecr describe-repositories --repository-names \${ECR_REPO} --region \${AWS_REGION} 2>/dev/null; then
+                            echo "✅ ECR repository already exists: \${ECR_REPO}"
+                        else
+                            echo "Creating ECR repository: \${ECR_REPO}"
+                            aws ecr create-repository \\
+                                --repository-name \${ECR_REPO} \\
+                                --region \${AWS_REGION} \\
+                                --image-scanning-configuration scanOnPush=true \\
+                                --encryption-configuration encryptionType=AES256
+                            echo "✅ ECR repository created: \${ECR_REPO}"
+                        fi
+                        """
+                    }
+                }
+                
                 stage("Build and Push to ECR with Kaniko") {
-                    sh """
+                    container("kaniko") {
+                        sh """
                     export AWS_REGION=us-east-1
                     export ECR_REPO=nodejs-nyan-app-jenkins/api
                     export ECR_REGISTRY=${AWS_ACCOUNT_ID}.dkr.ecr.\${AWS_REGION}.amazonaws.com
@@ -60,7 +96,8 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
                       --destination=\${ECR_REGISTRY}/\${ECR_REPO}:latest \\
                       --cache=true \\
                       --cache-ttl=24h
-                    """
+                        """
+                    }
                 }
             }
         }
