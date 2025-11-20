@@ -22,7 +22,6 @@ spec:
         cpu: "500m"
 '''
 
-
 podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
 
     node("kaniko") {
