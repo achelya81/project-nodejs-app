@@ -236,8 +236,11 @@ jobs:
               --set controller.resources.limits.memory=1Gi \
               --set controller.resources.limits.cpu=500m \
               --set controller.installPlugins=false \
-              --set controller.javaOpts="-Dhudson.security.csrf.DefaultCrumbIssuer.EXCLUDE_SESSION_ID=true" \
-              --set controller.jenkinsOpts="--sessionTimeout=1440"
+              --set controller.runAsUser=1000 \
+              --set controller.fsGroup=1000 \
+              --set controller.admin.createSecret=true \
+              --set controller.jenkinsUriPrefix="/" \
+              --set controller.enableRawHtmlMarkupFormatter=true
             echo "✅ Jenkins upgrade initiated"
           else
             echo "📦 Installing Jenkins for the first time..."
@@ -253,8 +256,11 @@ jobs:
               --set controller.resources.limits.memory=1Gi \
               --set controller.resources.limits.cpu=500m \
               --set controller.installPlugins=false \
-              --set controller.javaOpts="-Dhudson.security.csrf.DefaultCrumbIssuer.EXCLUDE_SESSION_ID=true" \
-              --set controller.jenkinsOpts="--sessionTimeout=1440"
+              --set controller.runAsUser=1000 \
+              --set controller.fsGroup=1000 \
+              --set controller.admin.createSecret=true \
+              --set controller.jenkinsUriPrefix="/" \
+              --set controller.enableRawHtmlMarkupFormatter=true
             echo "✅ Jenkins installation initiated"
           fi
           
@@ -315,10 +321,13 @@ jobs:
           echo "Jenkins Initial Setup"
           echo "=========================================="
           echo ""
-          echo "Retrieving initial admin password..."
+          echo "Retrieving initial admin password for setup wizard..."
+          
+          # Wait a bit for secret to be created
+          sleep 10
           
           # Get password from Kubernetes secret (official chart stores it there)
-          ADMIN_PASSWORD=$(kubectl get secret -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }} -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode)
+          ADMIN_PASSWORD=$(kubectl get secret -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }} -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode 2>/dev/null || echo "")
           
           if [ -n "$ADMIN_PASSWORD" ]; then
             echo "admin_password=$ADMIN_PASSWORD" >> $GITHUB_OUTPUT
@@ -326,8 +335,11 @@ jobs:
             echo ""
             echo "Username: admin"
             echo "Password: $ADMIN_PASSWORD"
+            echo ""
+            echo "Use this password to complete the Jenkins setup wizard"
           else
-            echo "⚠️ Password not yet available"
+            echo "⚠️ Password not yet available, retrieve it later with:"
+            echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode"
           fi
 
       - name: Destroy Jenkins
@@ -418,20 +430,28 @@ jobs:
           echo "**Step 2:** Open your browser and go to:" >> $GITHUB_STEP_SUMMARY
           echo "- **URL:** [http://localhost:8080](http://localhost:8080)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Step 3:** Login with these credentials:" >> $GITHUB_STEP_SUMMARY
-          echo "- **Username:** \`admin\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Step 3:** Complete the Jenkins Setup Wizard" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
           
           ADMIN_PASSWORD="${{ steps.jenkins_password.outputs.admin_password }}"
           if [ -n "$ADMIN_PASSWORD" ]; then
-            echo "- **Password:** \`$ADMIN_PASSWORD\`" >> $GITHUB_STEP_SUMMARY
-          else
+            echo "Jenkins will ask for the **Administrator password**:" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Get the admin password:" >> $GITHUB_STEP_SUMMARY
+            echo "🔑 **Initial Admin Password:** \`$ADMIN_PASSWORD\`" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Copy this password and paste it into the setup wizard." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "Get the initial admin password for the setup wizard:" >> $GITHUB_STEP_SUMMARY
             echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
             echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode" >> $GITHUB_STEP_SUMMARY
             echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           fi
           
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Step 4:** Follow the setup wizard to:" >> $GITHUB_STEP_SUMMARY
+          echo "- Install suggested plugins (or select plugins)" >> $GITHUB_STEP_SUMMARY
+          echo "- Create your first admin user" >> $GITHUB_STEP_SUMMARY
+          echo "- Configure Jenkins URL" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "💡 **Tip:** Keep the port-forward command running while using Jenkins" >> $GITHUB_STEP_SUMMARY
 
