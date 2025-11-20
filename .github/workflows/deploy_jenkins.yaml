@@ -1,4 +1,4 @@
-name: Deploy Jenkins with Helm
+name: Deploy Jenkins and Dokcer with Helm
 
 
 on:
@@ -300,36 +300,6 @@ jobs:
             sleep 10
           done
 
-      - name: Get Jenkins Initial Admin Password
-        if: inputs.action == 'Deploy_Jenkins'
-        id: jenkins_password
-        continue-on-error: true
-        run: |
-          echo "=========================================="
-          echo "Jenkins Initial Setup"
-          echo "=========================================="
-          echo ""
-          echo "Retrieving initial admin password for setup wizard..."
-          
-          # Wait a bit for secret to be created
-          sleep 10
-          
-          # Get password from Kubernetes secret (official chart stores it there)
-          ADMIN_PASSWORD=$(kubectl get secret -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }} -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode 2>/dev/null || echo "")
-          
-          if [ -n "$ADMIN_PASSWORD" ]; then
-            echo "admin_password=$ADMIN_PASSWORD" >> $GITHUB_OUTPUT
-            echo "✅ Initial admin password retrieved"
-            echo ""
-            echo "Username: admin"
-            echo "Password: $ADMIN_PASSWORD"
-            echo ""
-            echo "Use this password to complete the Jenkins setup wizard"
-          else
-            echo "⚠️ Password not yet available, retrieve it later with:"
-            echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode"
-          fi
-
       - name: Destroy Jenkins
         if: inputs.action == 'Destroy_Jenkins'
         continue-on-error: true
@@ -378,18 +348,18 @@ jobs:
         run: |
           echo ""
           echo "=========================================="
-          echo "Jenkins Access via Port Forward"
+          echo "Jenkins Access Instructions"
           echo "=========================================="
           echo ""
-          echo "To access Jenkins from your local machine:"
+          echo "## Get Jenkins password:"
+          echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode"
+          echo "echo"
           echo ""
-          echo "1. Run this command in your terminal:"
-          echo "   kubectl port-forward -n jenkins svc/jenkins 8080:8080"
+          echo "## Open port-forward:"
+          echo "kubectl port-forward -n jenkins svc/jenkins 8080:8080"
           echo ""
-          echo "2. Open your browser and go to:"
-          echo "   http://localhost:8080"
-          echo ""
-          echo "3. Keep the port-forward command running while using Jenkins"
+          echo "## Access Jenkins in browser:"
+          echo "http://localhost:8080"
           echo ""
           echo "=========================================="
 
@@ -408,40 +378,23 @@ jobs:
           echo "- ✅ **Jenkins** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Persistent Storage** (${{ inputs.storage_size }} EBS volume)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### 🔒 Access Jenkins (Port Forward)" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Step 1:** Run this command in your terminal:" >> $GITHUB_STEP_SUMMARY
+          echo "## 🔐 Access Instructions" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Get Jenkins password:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode" >> $GITHUB_STEP_SUMMARY
+          echo "echo" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Open port-forward:" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo "kubectl port-forward -n jenkins svc/jenkins 8080:8080" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Step 2:** Open your browser and go to:" >> $GITHUB_STEP_SUMMARY
-          echo "- **URL:** [http://localhost:8080](http://localhost:8080)" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Step 3:** Complete the Jenkins Setup Wizard" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          
-          ADMIN_PASSWORD="${{ steps.jenkins_password.outputs.admin_password }}"
-          if [ -n "$ADMIN_PASSWORD" ]; then
-            echo "Jenkins will ask for the **Administrator password**:" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "🔑 **Initial Admin Password:** \`$ADMIN_PASSWORD\`" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Copy this password and paste it into the setup wizard." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "Get the initial admin password for the setup wizard:" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
-            echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Step 4:** Follow the setup wizard to:" >> $GITHUB_STEP_SUMMARY
-          echo "- Install suggested plugins (or select plugins)" >> $GITHUB_STEP_SUMMARY
-          echo "- Create your first admin user" >> $GITHUB_STEP_SUMMARY
-          echo "- Configure Jenkins URL" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "💡 **Tip:** Keep the port-forward command running while using Jenkins" >> $GITHUB_STEP_SUMMARY
+          echo "### Access Jenkins in browser:" >> $GITHUB_STEP_SUMMARY
+          echo "[http://localhost:8080](http://localhost:8080)" >> $GITHUB_STEP_SUMMARY
 
       - name: Destroy Summary
         if: inputs.action == 'Destroy_Jenkins'
