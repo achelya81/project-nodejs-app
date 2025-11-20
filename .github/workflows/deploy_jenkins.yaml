@@ -1,4 +1,4 @@
-name: Deploy Jenkins and Dokcer with Helm
+name: Deploy Jenkins with Helm on ECR
 
 
 on:
