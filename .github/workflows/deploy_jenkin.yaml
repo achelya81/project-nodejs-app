@@ -196,14 +196,14 @@ jobs:
           echo "Checking storage classes..."
           kubectl get storageclass
 
-      - name: Create Jenkins StorageClass
+      - name: Create StorageClasses
         if: inputs.action == 'Deploy_Jenkins'
         run: |
           echo "=========================================="
-          echo "Creating Jenkins StorageClass"
+          echo "Creating StorageClasses"
           echo "=========================================="
           
-          # Check if storage class exists
+          # Create Jenkins StorageClass
           if kubectl get storageclass jenkins-storageclass 2>/dev/null; then
             echo "✅ StorageClass 'jenkins-storageclass' already exists"
           else
@@ -223,6 +223,28 @@ jobs:
           reclaimPolicy: Delete
           EOF
             echo "✅ StorageClass 'jenkins-storageclass' created"
+          fi
+          
+          # Create common StorageClass for applications
+          if kubectl get storageclass eks-ebs-storageclass 2>/dev/null; then
+            echo "✅ StorageClass 'eks-ebs-storageclass' already exists"
+          else
+            echo "Creating StorageClass 'eks-ebs-storageclass'..."
+            cat <<EOF | kubectl apply -f -
+          apiVersion: storage.k8s.io/v1
+          kind: StorageClass
+          metadata:
+            name: eks-ebs-storageclass
+          provisioner: ebs.csi.aws.com
+          parameters:
+            type: gp3
+            encrypted: "true"
+            fsType: ext4
+          volumeBindingMode: WaitForFirstConsumer
+          allowVolumeExpansion: true
+          reclaimPolicy: Delete
+          EOF
+            echo "✅ StorageClass 'eks-ebs-storageclass' created"
           fi
           
           echo ""

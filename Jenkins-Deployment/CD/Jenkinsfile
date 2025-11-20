@@ -94,9 +94,12 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                     container("helm") {
                         sh """
                         cd Kubernetes-Helm/mysql
+                        
+                        # Skip StorageClass creation (use existing eks-ebs-storageclass)
                         helm upgrade --install mysql . \\
                             --namespace ${params.NAMESPACE} \\
                             --create-namespace \\
+                            --set persistence.storageClass=eks-ebs-storageclass \\
                             --wait \\
                             --timeout 5m
                         echo "✅ MySQL deployed"
