@@ -227,8 +227,7 @@ jobs:
             echo "📦 Jenkins already installed, upgrading..."
             helm upgrade ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
-              --set controller.serviceType=LoadBalancer \
-              --set controller.serviceAnnotations."service\.beta\.kubernetes\.io/aws-load-balancer-type"="nlb" \
+              --set controller.serviceType=ClusterIP \
               --set persistence.enabled=true \
               --set persistence.storageClass=eks-ebs-storageclass \
               --set persistence.size=${{ inputs.storage_size }} \
@@ -243,8 +242,7 @@ jobs:
             helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
               --create-namespace \
-              --set controller.serviceType=LoadBalancer \
-              --set controller.serviceAnnotations."service\.beta\.kubernetes\.io/aws-load-balancer-type"="nlb" \
+              --set controller.serviceType=ClusterIP \
               --set persistence.enabled=true \
               --set persistence.storageClass=eks-ebs-storageclass \
               --set persistence.size=${{ inputs.storage_size }} \
@@ -371,23 +369,24 @@ jobs:
           echo "Services (LoadBalancers):"
           kubectl get svc -n ${{ env.NAMESPACE }}
 
-      - name: Get LoadBalancer URL
+      - name: Access Instructions
         if: inputs.action == 'Deploy_Jenkins'
-        id: lb_url
-        continue-on-error: true
         run: |
-          echo "Waiting for LoadBalancer to be provisioned..."
-          sleep 60
-          
-          JENKINS_URL=$(kubectl get svc ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
-          
-          echo "jenkins_url=$JENKINS_URL" >> $GITHUB_OUTPUT
-          
           echo ""
           echo "=========================================="
-          echo "Jenkins Access URL"
+          echo "Jenkins Access via Port Forward"
           echo "=========================================="
-          echo "Jenkins:  http://$JENKINS_URL"
+          echo ""
+          echo "To access Jenkins from your local machine:"
+          echo ""
+          echo "1. Run this command in your terminal:"
+          echo "   kubectl port-forward -n jenkins svc/jenkins 8080:8080"
+          echo ""
+          echo "2. Open your browser and go to:"
+          echo "   http://localhost:8080"
+          echo ""
+          echo "3. Keep the port-forward command running while using Jenkins"
+          echo ""
           echo "=========================================="
 
       - name: Deployment Summary
@@ -399,44 +398,38 @@ jobs:
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Service Type:** \`ClusterIP\` (No LoadBalancer costs! 💰)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Application" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Jenkins** (Deployment, 1 replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Persistent Storage** (10Gi EBS volume)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Jenkins** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **Persistent Storage** (${{ inputs.storage_size }} EBS volume)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          
-          JENKINS_URL="${{ steps.lb_url.outputs.jenkins_url }}"
-          
-          if [ "$JENKINS_URL" != "pending" ]; then
-            echo "#### 🌐 Access URL (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Jenkins:** [http://$JENKINS_URL](http://$JENKINS_URL)" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "✅ Click the link above to access Jenkins!" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "#### ⏳ LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
-            echo "AWS LoadBalancer is being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Run this command to get the URL:" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
-            echo "kubectl get svc jenkins-service -n ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          fi
-          
+          echo "#### 🔒 Access Jenkins (Port Forward)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### Initial Setup" >> $GITHUB_STEP_SUMMARY
-          echo "**Username:** \`admin\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Step 1:** Run this command in your terminal:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl port-forward -n jenkins svc/jenkins 8080:8080" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Step 2:** Open your browser and go to:" >> $GITHUB_STEP_SUMMARY
+          echo "- **URL:** [http://localhost:8080](http://localhost:8080)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Step 3:** Login with these credentials:" >> $GITHUB_STEP_SUMMARY
+          echo "- **Username:** \`admin\`" >> $GITHUB_STEP_SUMMARY
           
           ADMIN_PASSWORD="${{ steps.jenkins_password.outputs.admin_password }}"
           if [ -n "$ADMIN_PASSWORD" ]; then
-            echo "**Password:** \`$ADMIN_PASSWORD\`" >> $GITHUB_STEP_SUMMARY
+            echo "- **Password:** \`$ADMIN_PASSWORD\`" >> $GITHUB_STEP_SUMMARY
           else
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "Get the admin password:" >> $GITHUB_STEP_SUMMARY
             echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
-            echo "kubectl get secret -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }} -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode" >> $GITHUB_STEP_SUMMARY
+            echo "kubectl get secret -n jenkins jenkins -o jsonpath=\"{.data.jenkins-admin-password}\" | base64 --decode" >> $GITHUB_STEP_SUMMARY
             echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "💡 **Tip:** Keep the port-forward command running while using Jenkins" >> $GITHUB_STEP_SUMMARY
 
       - name: Destroy Summary
         if: inputs.action == 'Destroy_Jenkins'
