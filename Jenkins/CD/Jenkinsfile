@@ -1,30 +1,168 @@
+properties([
+    parameters([
+        choice(
+            name: 'ACTION',
+            choices: ['deploy', 'destroy'],
+            description: 'Deploy or destroy the applications'
+        ),
+        string(
+            name: 'NAMESPACE',
+            defaultValue: 'nodejs',
+            description: 'Kubernetes namespace for deployment'
+        ),
+        string(
+            name: 'AWS_REGION',
+            defaultValue: 'us-east-1',
+            description: 'AWS region'
+        )
+    ])
+])
+
 def template = '''
 apiVersion: v1
 kind: Pod
 metadata:
   labels:
-    run: kubernetes
-  name: kubernetes
+    run: helm-deploy
+  name: helm-deploy
 spec:
-  serviceAccount: kubernetes
+  serviceAccountName: jenkins-kaniko
   containers:
-  - image: kaizenacademy/my-binary:1.0.0
-    name: kubernetes
+  - name: helm
+    image: alpine/helm:3.13.3
+    command:
+    - cat
+    tty: true
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "256Mi"
+        cpu: "200m"
+  - name: kubectl
+    image: bitnami/kubectl:latest
+    command:
+    - cat
+    tty: true
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "256Mi"
+        cpu: "200m"
 '''
 
+podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
 
-podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
-
-    node("kubernetes") {
-        container("kubernetes"){
-           
-            stage("Checkout SCM") {
+    node("helm-deploy") {
+        
+        stage("Checkout SCM") {
+            container("kubectl") {
                 git branch: 'main', url: 'https://github.com/K8-Team/api.git'
             }
-  
-            stage("Check"){
-                sh "helm upgrade install flask ./flask-app --set deployment"
+        }
+
+        withCredentials([string(credentialsId: 'ecr-creds', variable: 'AWS_ACCOUNT_ID')]) {
+            
+            if (params.ACTION == 'deploy') {
                 
+                stage("Create Namespace") {
+                    container("kubectl") {
+                        sh """
+                        kubectl create namespace ${params.NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+                        echo "✅ Namespace ready: ${params.NAMESPACE}"
+                        """
+                    }
+                }
+                
+                stage("Deploy MySQL") {
+                    container("helm") {
+                        sh """
+                        cd Kubernetes-Helm/mysql
+                        helm upgrade --install mysql . \\
+                            --namespace ${params.NAMESPACE} \\
+                            --create-namespace \\
+                            --wait \\
+                            --timeout 5m
+                        echo "✅ MySQL deployed"
+                        """
+                    }
+                }
+                
+                stage("Deploy API") {
+                    container("helm") {
+                        sh """
+                        cd Kubernetes-Helm/api
+                        
+                        # Update image repository with actual AWS Account ID
+                        helm upgrade --install api . \\
+                            --namespace ${params.NAMESPACE} \\
+                            --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app-jenkins/api \\
+                            --set deployment.image.tag=latest \\
+                            --wait \\
+                            --timeout 5m
+                        echo "✅ API deployed"
+                        """
+                    }
+                }
+                
+                stage("Deploy Web") {
+                    container("helm") {
+                        sh """
+                        cd Kubernetes-Helm/web
+                        
+                        # Update image repository with actual AWS Account ID
+                        helm upgrade --install web . \\
+                            --namespace ${params.NAMESPACE} \\
+                            --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app-jenkins/web \\
+                            --set deployment.image.tag=latest \\
+                            --wait \\
+                            --timeout 5m
+                        echo "✅ Web deployed"
+                        """
+                    }
+                }
+                
+                stage("Verify Deployment") {
+                    container("kubectl") {
+                        sh """
+                        echo "=========================================="
+                        echo "Deployment Status"
+                        echo "=========================================="
+                        kubectl get all -n ${params.NAMESPACE}
+                        echo ""
+                        echo "Services:"
+                        kubectl get svc -n ${params.NAMESPACE}
+                        echo ""
+                        echo "=========================================="
+                        """
+                    }
+                }
+                
+            } else {
+                
+                stage("Destroy Applications") {
+                    container("helm") {
+                        sh """
+                        echo "Uninstalling applications..."
+                        helm uninstall web -n ${params.NAMESPACE} || true
+                        helm uninstall api -n ${params.NAMESPACE} || true
+                        helm uninstall mysql -n ${params.NAMESPACE} || true
+                        echo "✅ Applications uninstalled"
+                        """
+                    }
+                }
+                
+                stage("Delete Namespace") {
+                    container("kubectl") {
+                        sh """
+                        kubectl delete namespace ${params.NAMESPACE} --ignore-not-found=true
+                        echo "✅ Namespace deleted"
+                        """
+                    }
+                }
             }
         }
     }
