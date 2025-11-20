@@ -1,3 +1,25 @@
+template = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: docker
+  name: docker
+spec:
+  containers:
+  - command:
+    - sleep
+    - "3600"
+    image: docker
+    name: docker
+    '''
+
+
+podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template
+) {
+    // some block
+}
+
 node {
     stage("Checkout SCM") {
         git branch: 'main', url: 'https://github.com/K8-Team/api.git'
