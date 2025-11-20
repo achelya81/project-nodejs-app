@@ -1,4 +1,4 @@
-name: Deploy Jenkins with Official Helm Chart
+name: Deploy Jenkins with Helm
 
 
 on:
