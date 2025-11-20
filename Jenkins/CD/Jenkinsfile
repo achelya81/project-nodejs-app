@@ -13,7 +13,6 @@ spec:
 '''
 
 
-
 podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
 
     node("kubernetes") {
