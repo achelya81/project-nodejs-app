@@ -31,16 +31,18 @@ podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
                 git branch: 'main', url: 'https://github.com/K8-Team/api.git'
             }
   
-            stage("Docker Login"){
-                
-            }
+            withCredentials([usernamePassword(credentialsId: 'docker-creds', passwordVariable: 'DOCKER_PASSWORD', usernameVariable: 'DOCKER_USER')]) {
+                stage("Docker Login"){
+                sh "docker login -u ${DOCKER_USER} -p ${DOCKER_PASSWORD}"
+                }
 
-            stage("Docker build") {
-            sh "docker build -t liken01else/api:1.0.0 ."
-            }
+                stage("Docker build") {
+                sh "docker build -t ${DOCKER_USER}/test:1.0.0 ."
+                }
 
-            stage("Docker Push") {
-            sh "docker push -t liken01else/api:1.0.0 ."    
+                stage("Docker Push") {
+                sh "docker push -t ${DOCKER_USER}/test:1.0.0 ."    
+                }
             }
         }
     }
