@@ -235,7 +235,9 @@ jobs:
               --set controller.resources.requests.cpu=250m \
               --set controller.resources.limits.memory=1Gi \
               --set controller.resources.limits.cpu=500m \
-              --set controller.installPlugins=false
+              --set controller.installPlugins=false \
+              --set controller.javaOpts="-Dhudson.security.csrf.DefaultCrumbIssuer.EXCLUDE_SESSION_ID=true" \
+              --set controller.jenkinsOpts="--sessionTimeout=1440"
             echo "✅ Jenkins upgrade initiated"
           else
             echo "📦 Installing Jenkins for the first time..."
@@ -250,7 +252,9 @@ jobs:
               --set controller.resources.requests.cpu=250m \
               --set controller.resources.limits.memory=1Gi \
               --set controller.resources.limits.cpu=500m \
-              --set controller.installPlugins=false
+              --set controller.installPlugins=false \
+              --set controller.javaOpts="-Dhudson.security.csrf.DefaultCrumbIssuer.EXCLUDE_SESSION_ID=true" \
+              --set controller.jenkinsOpts="--sessionTimeout=1440"
             echo "✅ Jenkins installation initiated"
           fi
           
