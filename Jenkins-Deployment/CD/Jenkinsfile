@@ -96,7 +96,9 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         sh """
                         cd Kubernetes-Helm/mysql
                         
-                        # Skip StorageClass creation (use existing eks-ebs-storageclass)
+                        # Remove StorageClass template (we use existing eks-ebs-storageclass)
+                        rm -f templates/storageclass.yaml
+                        
                         helm upgrade --install mysql . \\
                             --namespace ${params.NAMESPACE} \\
                             --create-namespace \\
