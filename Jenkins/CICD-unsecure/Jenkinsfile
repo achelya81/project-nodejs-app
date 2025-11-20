@@ -3,12 +3,12 @@ apiVersion: v1
 kind: Pod
 metadata:
   labels:
-    run: docker
-  name: docker
+    run: nerdctl
+  name: nerdctl
 spec:
   containers:
-  - name: docker
-    image: docker:latest
+  - name: nerdctl
+    image: rancher/nerdctl:1.7.6
     command:
     - cat
     tty: true
@@ -20,22 +20,22 @@ spec:
         memory: "256Mi"
         cpu: "200m"
     volumeMounts:
-    - mountPath: /var/run/docker.sock
-      name: docker-sock
+    - mountPath: /run/containerd/containerd.sock
+      name: containerd-sock
     securityContext:
       privileged: true
   volumes:
-  - name: docker-sock
+  - name: containerd-sock
     hostPath:
-      path: /var/run/docker.sock
+      path: /run/containerd/containerd.sock
       type: Socket
 '''
 
 
-podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
+podTemplate(cloud: 'kubernetes', label: 'nerdctl', yaml: template) {
 
-    node("docker") {
-        container("docker"){
+    node("nerdctl") {
+        container("nerdctl"){
             
             stage("Checkout SCM") {
                 git branch: 'main', url: 'https://github.com/K8-Team/api.git'
@@ -43,16 +43,19 @@ podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
   
             withCredentials([usernamePassword(credentialsId: 'docker-creds', passwordVariable: 'DOCKER_PASSWORD', usernameVariable: 'DOCKER_USER')]) {
                 
-                stage("Docker Login"){
-                sh "docker login -u ${DOCKER_USER} -p ${DOCKER_PASSWORD}"
+                stage("Login to Docker Hub"){
+                    sh "nerdctl login -u ${DOCKER_USER} -p ${DOCKER_PASSWORD}"
                 }
 
-                stage("Docker build") {
-                sh "docker build -t ${DOCKER_USER}/test:1.0.0 ."
+                stage("Build Image with nerdctl") {
+                    sh "nerdctl build -t ${DOCKER_USER}/test:1.0.0 -t ${DOCKER_USER}/test:latest ."
                 }
 
-                stage("Docker Push") {
-                sh "docker push -t ${DOCKER_USER}/test:1.0.0 ."    
+                stage("Push Image to Docker Hub") {
+                    sh """
+                    nerdctl push ${DOCKER_USER}/test:1.0.0
+                    nerdctl push ${DOCKER_USER}/test:latest
+                    """
                 }
             }
         }

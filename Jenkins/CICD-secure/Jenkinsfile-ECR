@@ -1,0 +1,51 @@
+def template = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: kaniko
+  name: kaniko
+spec:
+  containers:
+  - name: kaniko
+    image: gcr.io/kaniko-project/executor:debug
+    command:
+    - /busybox/cat
+    tty: true
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "512Mi"
+        cpu: "300m"
+'''
+
+podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
+
+    node("kaniko") {
+        container("kaniko"){
+            
+            stage("Checkout SCM") {
+                git branch: 'main', url: 'https://github.com/K8-Team/api.git'
+            }
+
+            withCredentials([string(credentialsId: 'aws-account-id', variable: 'AWS_ACCOUNT_ID')]) {
+                
+                stage("Build and Push to ECR with Kaniko") {
+                    sh """
+                    # ECR login for Kaniko (uses IAM role from node)
+                    aws ecr get-login-password --region us-east-1 | \
+                      /kaniko/executor \
+                        --context=\${WORKSPACE} \
+                        --dockerfile=Dockerfile \
+                        --destination=${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:${BUILD_NUMBER} \
+                        --destination=${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:latest \
+                        --cache=true \
+                        --cache-ttl=24h
+                    """
+                }
+            }
+        }
+    }
+}
