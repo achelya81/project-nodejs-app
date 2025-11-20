@@ -115,10 +115,10 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         sh """
                         cd Kubernetes-Helm/api
                         
-                        # Update image repository with actual AWS Account ID
+                        # Deploy API with ECR image
                         helm upgrade --install api . \\
                             --namespace ${params.NAMESPACE} \\
-                            --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app-jenkins/api \\
+                            --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app/api \\
                             --set deployment.image.tag=latest \\
                             --wait \\
                             --timeout 5m
@@ -132,10 +132,10 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         sh """
                         cd Kubernetes-Helm/web
                         
-                        # Update image repository with actual AWS Account ID
+                        # Deploy Web with ECR image
                         helm upgrade --install web . \\
                             --namespace ${params.NAMESPACE} \\
-                            --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app-jenkins/web \\
+                            --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app/web \\
                             --set deployment.image.tag=latest \\
                             --wait \\
                             --timeout 5m
