@@ -291,7 +291,8 @@ jobs:
               --set agent.resources.requests.cpu=100m \
               --set agent.resources.requests.memory=256Mi \
               --set agent.resources.limits.cpu=500m \
-              --set agent.resources.limits.memory=512Mi
+              --set agent.resources.limits.memory=512Mi \
+              --set controller.installPlugins[0]=pipeline-stage-view:latest
             echo "✅ Jenkins upgrade initiated"
           else
             echo "📦 Installing Jenkins for the first time..."
@@ -309,7 +310,8 @@ jobs:
               --set agent.resources.requests.cpu=100m \
               --set agent.resources.requests.memory=256Mi \
               --set agent.resources.limits.cpu=500m \
-              --set agent.resources.limits.memory=512Mi
+              --set agent.resources.limits.memory=512Mi \
+              --set controller.installPlugins[0]=pipeline-stage-view:latest
             echo "✅ Jenkins installation initiated"
           fi
           
