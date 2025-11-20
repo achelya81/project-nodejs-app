@@ -62,7 +62,7 @@ podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
             }
   
             withCredentials([
-                string(credentialsId: 'ecr-creds', variable: 'AWS_ACCOUNT_ID'),
+                string(credentialsId: 'aws-creds', variable: 'AWS_ACCOUNT_ID'),
                 usernamePassword(credentialsId: 'aws-credentials', passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')
             ]) {
                 

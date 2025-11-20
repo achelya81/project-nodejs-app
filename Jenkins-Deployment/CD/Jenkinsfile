@@ -78,7 +78,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
             }
         }
 
-        withCredentials([string(credentialsId: 'ecr-creds', variable: 'AWS_ACCOUNT_ID')]) {
+        withCredentials([string(credentialsId: 'aws-creds', variable: 'AWS_ACCOUNT_ID')]) {
             
             if (params.ACTION == 'deploy') {
                 
