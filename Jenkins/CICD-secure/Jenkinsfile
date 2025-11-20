@@ -1,4 +1,4 @@
-template = '''
+def template = '''
 apiVersion: v1
 kind: Pod
 metadata:
@@ -12,6 +12,13 @@ spec:
     command:
     - /busybox/cat
     tty: true
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "512Mi"
+        cpu: "300m"
 '''
 
 
