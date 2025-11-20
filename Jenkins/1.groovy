@@ -12,18 +12,21 @@ spec:
     - "3600"
     image: docker
     name: docker
-    '''
+'''
 
 
 podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
 
     node("docker") {
-        stage("Checkout SCM") {
-            git branch: 'main', url: 'https://github.com/K8-Team/api.git'
-        }
-        stage("Docker build") {
-        sh "docker build -t liken01else/api:1.0.0 ."
+        container("docker"){
+            
+            stage("Checkout SCM") {
+                git branch: 'main', url: 'https://github.com/K8-Team/api.git'
+            }
+
+            stage("Docker build") {
+            sh "docker build -t liken01else/api:1.0.0 ."
+            }
         }
     }
-
 }
