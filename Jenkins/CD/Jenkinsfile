@@ -1,0 +1,32 @@
+def template = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: kubernetes
+  name: kubernetes
+spec:
+  serviceAccount: kubernetes
+  containers:
+  - image: kaizenacademy/my-binary:1.0.0
+    name: kubernetes
+'''
+
+
+
+podTemplate(cloud: 'kubernetes', label: 'docker', yaml: template) {
+
+    node("kubernetes") {
+        container("kubernetes"){
+           
+            stage("Checkout SCM") {
+                git branch: 'main', url: 'https://github.com/K8-Team/api.git'
+            }
+  
+            stage("Check"){
+                sh "helm upgrade install flask ./flask-app --set deployment"
+                
+            }
+        }
+    }
+}
