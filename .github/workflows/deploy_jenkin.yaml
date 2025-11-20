@@ -299,6 +299,60 @@ jobs:
           kubectl get all -n ${{ env.NAMESPACE }}
           kubectl get pvc -n ${{ env.NAMESPACE }}
 
+      - name: Setup RBAC for Jenkins CD
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Setting up RBAC for Jenkins CD Pipeline"
+          echo "=========================================="
+          
+          cat <<EOF | kubectl apply -f -
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: jenkins-cd
+            namespace: ${{ env.NAMESPACE }}
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: jenkins-cd-role
+          rules:
+            - apiGroups: [""]
+              resources: ["namespaces"]
+              verbs: ["get", "list", "create", "delete", "patch", "update"]
+            - apiGroups: [""]
+              resources: ["pods", "pods/log", "services", "endpoints", "persistentvolumeclaims", "configmaps", "secrets"]
+              verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+            - apiGroups: ["apps"]
+              resources: ["deployments", "daemonsets", "replicasets", "statefulsets"]
+              verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+            - apiGroups: ["autoscaling"]
+              resources: ["horizontalpodautoscalers"]
+              verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+            - apiGroups: ["networking.k8s.io"]
+              resources: ["ingresses"]
+              verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+            - apiGroups: [""]
+              resources: ["events"]
+              verbs: ["get", "list", "watch"]
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: jenkins-cd-binding
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: jenkins-cd-role
+          subjects:
+            - kind: ServiceAccount
+              name: jenkins-cd
+              namespace: ${{ env.NAMESPACE }}
+          EOF
+          
+          echo "✅ RBAC for Jenkins CD configured"
+
       - name: Setup IRSA for Jenkins Kaniko
         if: inputs.action == 'Deploy_Jenkins'
         run: |
