@@ -52,7 +52,7 @@ on:
         description: "Desired number of worker nodes"
         required: true
         type: number
-        default: 2
+        default: 3
       node_instance_type:
         description: "EC2 instance type for worker nodes"
         required: true

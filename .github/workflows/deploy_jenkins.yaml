@@ -231,10 +231,14 @@ jobs:
               --set persistence.enabled=true \
               --set persistence.storageClass=eks-ebs-storageclass \
               --set persistence.size=${{ inputs.storage_size }} \
-              --set controller.resources.requests.memory=512Mi \
-              --set controller.resources.requests.cpu=250m \
+              --set controller.resources.requests.memory=384Mi \
+              --set controller.resources.requests.cpu=200m \
               --set controller.resources.limits.memory=1Gi \
-              --set controller.resources.limits.cpu=500m
+              --set controller.resources.limits.cpu=500m \
+              --set agent.resources.requests.cpu=100m \
+              --set agent.resources.requests.memory=256Mi \
+              --set agent.resources.limits.cpu=500m \
+              --set agent.resources.limits.memory=512Mi
             echo "✅ Jenkins upgrade initiated"
           else
             echo "📦 Installing Jenkins for the first time..."
@@ -245,10 +249,14 @@ jobs:
               --set persistence.enabled=true \
               --set persistence.storageClass=eks-ebs-storageclass \
               --set persistence.size=${{ inputs.storage_size }} \
-              --set controller.resources.requests.memory=512Mi \
-              --set controller.resources.requests.cpu=250m \
-              --set controller.resources.limits.memory=1Gi \
-              --set controller.resources.limits.cpu=500m
+              --set controller.resources.requests.memory=384Mi \
+              --set controller.resources.requests.cpu=200m \
+              --set controller.resources.limits.memory=768Mi \
+              --set controller.resources.limits.cpu=500m \
+              --set agent.resources.requests.cpu=100m \
+              --set agent.resources.requests.memory=256Mi \
+              --set agent.resources.limits.cpu=500m \
+              --set agent.resources.limits.memory=512Mi
             echo "✅ Jenkins installation initiated"
           fi
           
