@@ -343,7 +343,7 @@ jobs:
           echo "Services (LoadBalancers):"
           kubectl get svc -n ${{ env.NAMESPACE }}
 
-      - name: Access Instructions
+      - name: Jenkins Access Instructions
         if: inputs.action == 'Deploy_Jenkins'
         run: |
           echo ""
