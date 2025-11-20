@@ -236,10 +236,7 @@ jobs:
               --set controller.resources.requests.cpu=250m \
               --set controller.resources.limits.memory=1Gi \
               --set controller.resources.limits.cpu=500m \
-              --set controller.installPlugins[0]=kubernetes:4253.v7700d91739e5 \
-              --set controller.installPlugins[1]=workflow-aggregator:600.vb_57cdd26fdd7 \
-              --set controller.installPlugins[2]=git:5.6.0 \
-              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_
+              --set controller.installPlugins=false
             echo "✅ Jenkins upgrade initiated"
           else
             echo "📦 Installing Jenkins for the first time..."
@@ -255,10 +252,7 @@ jobs:
               --set controller.resources.requests.cpu=250m \
               --set controller.resources.limits.memory=1Gi \
               --set controller.resources.limits.cpu=500m \
-              --set controller.installPlugins[0]=kubernetes:4253.v7700d91739e5 \
-              --set controller.installPlugins[1]=workflow-aggregator:600.vb_57cdd26fdd7 \
-              --set controller.installPlugins[2]=git:5.6.0 \
-              --set controller.installPlugins[3]=configuration-as-code:1850.va_a_8c31d3158b_
+              --set controller.installPlugins=false
             echo "✅ Jenkins installation initiated"
           fi
           
@@ -289,6 +283,16 @@ jobs:
             
             if [ "$POD_STATUS" = "Running" ]; then
               echo "✅ Jenkins pod is running"
+              break
+            fi
+            
+            # Check for init container errors
+            INIT_STATUS=$(kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }} -o jsonpath='{.items[0].status.initContainerStatuses[*].state.*.reason}' 2>/dev/null || echo "")
+            if [[ "$INIT_STATUS" == *"Error"* ]] || [[ "$INIT_STATUS" == *"CrashLoopBackOff"* ]]; then
+              echo "⚠️ Init container error detected. Checking logs..."
+              kubectl logs -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }}-0 -c init --tail=50 || true
+              echo ""
+              kubectl describe pod -n ${{ env.NAMESPACE }} ${{ env.RELEASE_NAME }}-0 || true
               break
             fi
             
