@@ -42,6 +42,28 @@ restart mysql server
  - Centralized StorageClass configuration across all Helm charts
 
 
+Credentials to Jenkins:
+Step 1: Create GitHub Personal Access Token
+Go to GitHub: Settings → Developer settings → Personal access tokens → Tokens (classic)
+Click Generate new token (classic)
+Give it a name: Jenkins CD Pipeline
+Select scopes:
+✅ repo (Full control of private repositories)
+Click Generate token
+Copy the token (you won't see it again!)
+Step 2: Add Token to Jenkins
+Open Jenkins UI: http://localhost:8080
+Go to: Manage Jenkins → Credentials → System → Global credentials
+Click Add Credentials
+Fill in:
+Kind: Username with password
+Scope: Global
+Username: Your GitHub username
+Password: The Personal Access Token you just created
+ID: github-token (must match exactly!)
+Description: GitHub Personal Access Token
+Click Create
+
 ```vbnet
                    VPC: 10.0.0.0/16
   ┌────────────────────────────────────────────┐
