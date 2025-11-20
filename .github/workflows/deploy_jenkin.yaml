@@ -81,7 +81,6 @@ jobs:
         run: |
           RUNNER_IP=$(curl -s https://api.ipify.org)
           echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
-          echo "✅ Runner IP: $RUNNER_IP"
           
           CURRENT_CIDRS=$(aws eks describe-cluster \
             --name ${{ inputs.cluster_name }} \
@@ -98,7 +97,6 @@ jobs:
           aws eks wait cluster-active \
             --name ${{ inputs.cluster_name }} \
             --region ${{ inputs.region }}
-          echo "✅ Cluster access updated"
 
       - name: Create EKS Access Entry
         continue-on-error: true
@@ -131,10 +129,9 @@ jobs:
       - name: Create Namespace
         if: inputs.action == 'Deploy_Jenkins'
         run: |
-          kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || echo "Namespace exists"
+          kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || true
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-name- --overwrite 2>/dev/null || true
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
-          echo "✅ Namespace ready"
 
       - name: Verify and Fix EBS CSI Driver
         if: inputs.action == 'Deploy_Jenkins'

@@ -34,8 +34,28 @@ spec:
         cpu: "200m"
 '''
 
-podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
+properties([
+    parameters([
+        string(
+            name: 'IMAGE_NAME',
+            defaultValue: 'api',
+            description: 'Image name'
+        ),
+        string(
+            name: 'ECR_REPO',
+            defaultValue: 'nodejs-nyan-app-jenkins',
+            description: 'ECR repository base name'
+        ),
+        string(
+            name: 'AWS_REGION',
+            defaultValue: 'us-east-1',
+            description: 'AWS region for ECR repository'
+        )
+    ])
+])
 
+
+podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
     node("kaniko") {
         container("kaniko"){
             
@@ -48,21 +68,16 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
                 stage("Create ECR Repository") {
                     container("aws-cli") {
                         sh """
-                        export AWS_REGION=us-east-1
-                        export ECR_REPO=nodejs-nyan-app-jenkins/api
+                        export AWS_REGION=${params.AWS_REGION}
+                        export ECR_REPO_FULL=${params.ECR_REPO}/${params.IMAGE_NAME}
                         
-                        echo "Checking if ECR repository exists..."
-                        
-                        if aws ecr describe-repositories --repository-names \${ECR_REPO} --region \${AWS_REGION} 2>/dev/null; then
-                            echo "✅ ECR repository already exists: \${ECR_REPO}"
+                        if aws ecr describe-repositories --repository-names \${ECR_REPO_FULL} --region \${AWS_REGION} 2>/dev/null; then
                         else
-                            echo "Creating ECR repository: \${ECR_REPO}"
                             aws ecr create-repository \\
-                                --repository-name \${ECR_REPO} \\
+                                --repository-name \${ECR_REPO_FULL} \\
                                 --region \${AWS_REGION} \\
                                 --image-scanning-configuration scanOnPush=true \\
                                 --encryption-configuration encryptionType=AES256
-                            echo "✅ ECR repository created: \${ECR_REPO}"
                         fi
                         """
                     }
@@ -71,29 +86,15 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
                 stage("Build and Push to ECR with Kaniko") {
                     container("kaniko") {
                         sh """
-                    export AWS_REGION=us-east-1
-                    export ECR_REPO=nodejs-nyan-app-jenkins/api
+                    export AWS_REGION=${params.AWS_REGION}
+                    export ECR_REPO_FULL=${params.ECR_REPO}/${params.IMAGE_NAME}
                     export ECR_REGISTRY=${AWS_ACCOUNT_ID}.dkr.ecr.\${AWS_REGION}.amazonaws.com
-                    
-                    echo "=========================================="
-                    echo "Build Configuration"
-                    echo "=========================================="
-                    echo "✅ AWS Region: \${AWS_REGION}"
-                    echo "✅ ECR Repository: \${ECR_REPO}"
-                    echo "✅ Build Number: ${BUILD_NUMBER}"
-                    echo "✅ Image Tags:"
-                    echo "   - \${ECR_REGISTRY}/\${ECR_REPO}:${BUILD_NUMBER}"
-                    echo "   - \${ECR_REGISTRY}/\${ECR_REPO}:latest"
-                    echo "=========================================="
-                    echo ""
-                    
-                    # Kaniko will automatically use IRSA (IAM Role for Service Account)
-                    # to authenticate to ECR via the jenkins-kaniko service account
+                                      
                     /kaniko/executor \\
                       --context=\${WORKSPACE} \\
                       --dockerfile=Dockerfile \\
-                      --destination=\${ECR_REGISTRY}/\${ECR_REPO}:${BUILD_NUMBER} \\
-                      --destination=\${ECR_REGISTRY}/\${ECR_REPO}:latest \\
+                      --destination=\${ECR_REGISTRY}/\${ECR_REPO_FULL}:${BUILD_NUMBER} \\
+                      --destination=\${ECR_REGISTRY}/\${ECR_REPO_FULL}:latest \\
                       --cache=true \\
                       --cache-ttl=24h
                         """
