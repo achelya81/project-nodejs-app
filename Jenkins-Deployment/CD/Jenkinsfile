@@ -31,27 +31,31 @@ spec:
   - name: helm
     image: alpine/helm:3.13.3
     command:
-    - cat
+    - sleep
+    args:
+    - "99d"
     tty: true
     resources:
       requests:
-        memory: "128Mi"
-        cpu: "100m"
-      limits:
         memory: "256Mi"
         cpu: "200m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
   - name: kubectl
-    image: bitnami/kubectl:latest
+    image: alpine/k8s:1.28.3
     command:
-    - cat
+    - sleep
+    args:
+    - "99d"
     tty: true
     resources:
       requests:
-        memory: "128Mi"
-        cpu: "100m"
-      limits:
         memory: "256Mi"
         cpu: "200m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
 '''
 
 podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
@@ -60,7 +64,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
         
         stage("Checkout SCM") {
             container("kubectl") {
-                git branch: 'main', url: 'https://github.com/K8-Team/api.git'
+                git branch: 'main', url: 'https://github.com/K8-Team/project-nodejs-app.git'
             }
         }
 
