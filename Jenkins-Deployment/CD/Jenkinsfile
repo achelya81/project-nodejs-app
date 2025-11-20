@@ -64,7 +64,16 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
         
         stage("Checkout SCM") {
             container("kubectl") {
-                git branch: 'main', url: 'https://github.com/K8-Team/project-nodejs-app.git'
+                // For private repo, add GitHub credentials in Jenkins with ID 'github-token'
+                // Then uncomment the credentialsId line below
+                checkout([
+                    $class: 'GitSCM',
+                    branches: [[name: '*/main']],
+                    userRemoteConfigs: [[
+                        url: 'https://github.com/K8-Team/project-nodejs-app.git',
+                        credentialsId: 'github-token'  // Add GitHub Personal Access Token in Jenkins
+                    ]]
+                ])
             }
         }
 
