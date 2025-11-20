@@ -199,23 +199,23 @@ jobs:
           echo "Checking storage classes..."
           kubectl get storageclass
 
-      - name: Create StorageClass
+      - name: Create Jenkins StorageClass
         if: inputs.action == 'Deploy_Jenkins'
         run: |
           echo "=========================================="
-          echo "Creating EBS StorageClass"
+          echo "Creating Jenkins StorageClass"
           echo "=========================================="
           
           # Check if storage class exists
-          if kubectl get storageclass eks-ebs-storageclass 2>/dev/null; then
-            echo "✅ StorageClass already exists"
+          if kubectl get storageclass jenkins-storageclass 2>/dev/null; then
+            echo "✅ StorageClass 'jenkins-storageclass' already exists"
           else
-            echo "Creating StorageClass..."
+            echo "Creating StorageClass 'jenkins-storageclass'..."
             cat <<EOF | kubectl apply -f -
           apiVersion: storage.k8s.io/v1
           kind: StorageClass
           metadata:
-            name: eks-ebs-storageclass
+            name: jenkins-storageclass
           provisioner: ebs.csi.aws.com
           parameters:
             type: gp3
@@ -225,7 +225,7 @@ jobs:
           allowVolumeExpansion: true
           reclaimPolicy: Delete
           EOF
-            echo "✅ StorageClass created"
+            echo "✅ StorageClass 'jenkins-storageclass' created"
           fi
           
           echo ""
@@ -263,7 +263,7 @@ jobs:
               --namespace ${{ env.NAMESPACE }} \
               --set controller.serviceType=ClusterIP \
               --set persistence.enabled=true \
-              --set persistence.storageClass=eks-ebs-storageclass \
+              --set persistence.storageClass=jenkins-storageclass \
               --set persistence.size=${{ inputs.storage_size }} \
               --set controller.resources.requests.memory=384Mi \
               --set controller.resources.requests.cpu=200m \
@@ -281,7 +281,7 @@ jobs:
               --create-namespace \
               --set controller.serviceType=ClusterIP \
               --set persistence.enabled=true \
-              --set persistence.storageClass=eks-ebs-storageclass \
+              --set persistence.storageClass=jenkins-storageclass \
               --set persistence.size=${{ inputs.storage_size }} \
               --set controller.resources.requests.memory=384Mi \
               --set controller.resources.requests.cpu=200m \
@@ -526,13 +526,13 @@ jobs:
           kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
           echo "✅ Namespace deleted"
 
-      - name: Delete StorageClass
+      - name: Delete Jenkins StorageClass
         if: inputs.action == 'Destroy_Jenkins'
         continue-on-error: true
         run: |
-          echo "Deleting StorageClass..."
-          kubectl delete storageclass eks-ebs-storageclass --ignore-not-found=true
-          echo "✅ StorageClass deleted"
+          echo "Deleting Jenkins StorageClass..."
+          kubectl delete storageclass jenkins-storageclass --ignore-not-found=true
+          echo "✅ StorageClass 'jenkins-storageclass' deleted"
 
       - name: Verify Deployment
         if: inputs.action == 'Deploy_Jenkins'
