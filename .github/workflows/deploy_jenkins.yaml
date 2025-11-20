@@ -268,6 +268,130 @@ jobs:
           kubectl get all -n ${{ env.NAMESPACE }}
           kubectl get pvc -n ${{ env.NAMESPACE }}
 
+      - name: Setup IRSA for Jenkins Kaniko
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Setting up IRSA for Jenkins Kaniko"
+          echo "=========================================="
+          
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          AWS_REGION="${{ inputs.region }}"
+          NAMESPACE="${{ env.NAMESPACE }}"
+          SERVICE_ACCOUNT_NAME="jenkins-kaniko"
+          IAM_ROLE_NAME="Role-JenkinsKanikopushECR"
+          IAM_POLICY_NAME="Policy-JenkinsKanikopushECR"
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          
+          echo "Cluster: $CLUSTER_NAME"
+          echo "Region: $AWS_REGION"
+          echo "Namespace: $NAMESPACE"
+          echo "Service Account: $SERVICE_ACCOUNT_NAME"
+          echo ""
+          
+          # Get OIDC provider
+          OIDC_PROVIDER=$(aws eks describe-cluster --name $CLUSTER_NAME --region $AWS_REGION --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
+          OIDC_PROVIDER_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:oidc-provider/${OIDC_PROVIDER}"
+          echo "✅ OIDC Provider: $OIDC_PROVIDER"
+          
+          # Create IAM policy for ECR
+          cat > /tmp/jenkins-kaniko-ecr-policy.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "ecr:GetAuthorizationToken",
+                  "ecr:BatchCheckLayerAvailability",
+                  "ecr:GetDownloadUrlForLayer",
+                  "ecr:BatchGetImage",
+                  "ecr:PutImage",
+                  "ecr:InitiateLayerUpload",
+                  "ecr:UploadLayerPart",
+                  "ecr:CompleteLayerUpload"
+                ],
+                "Resource": "*"
+              }
+            ]
+          }
+          EOF
+          
+          # Create or update IAM policy
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          if aws iam get-policy --policy-arn $POLICY_ARN 2>/dev/null; then
+              echo "✅ IAM policy already exists"
+          else
+              aws iam create-policy \
+                  --policy-name $IAM_POLICY_NAME \
+                  --policy-document file:///tmp/jenkins-kaniko-ecr-policy.json
+              echo "✅ IAM policy created"
+          fi
+          
+          # Create trust relationship
+          cat > /tmp/trust-relationship.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {
+                  "Federated": "${OIDC_PROVIDER_ARN}"
+                },
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "${OIDC_PROVIDER}:sub": "system:serviceaccount:${NAMESPACE}:${SERVICE_ACCOUNT_NAME}",
+                    "${OIDC_PROVIDER}:aud": "sts.amazonaws.com"
+                  }
+                }
+              }
+            ]
+          }
+          EOF
+          
+          # Create IAM role
+          ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME}"
+          if aws iam get-role --role-name $IAM_ROLE_NAME 2>/dev/null; then
+              echo "✅ IAM role already exists"
+              aws iam update-assume-role-policy \
+                  --role-name $IAM_ROLE_NAME \
+                  --policy-document file:///tmp/trust-relationship.json
+              echo "✅ Trust relationship updated"
+          else
+              aws iam create-role \
+                  --role-name $IAM_ROLE_NAME \
+                  --assume-role-policy-document file:///tmp/trust-relationship.json \
+                  --description "IAM role for Jenkins Kaniko pods to access ECR"
+              echo "✅ IAM role created"
+          fi
+          
+          # Attach policy to role
+          aws iam attach-role-policy \
+              --role-name $IAM_ROLE_NAME \
+              --policy-arn $POLICY_ARN 2>/dev/null || echo "Policy already attached"
+          echo "✅ Policy attached to role"
+          
+          # Create Kubernetes service account
+          cat <<EOF | kubectl apply -f -
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: $SERVICE_ACCOUNT_NAME
+            namespace: $NAMESPACE
+            annotations:
+              eks.amazonaws.com/role-arn: $ROLE_ARN
+          EOF
+          
+          echo "✅ Service Account created with IRSA annotation"
+          echo ""
+          echo "=========================================="
+          echo "✅ IRSA Setup Complete!"
+          echo "=========================================="
+          echo "Service Account: $SERVICE_ACCOUNT_NAME"
+          echo "IAM Role: $ROLE_ARN"
+          echo ""
+
       - name: Wait for Jenkins
         if: inputs.action == 'Deploy_Jenkins'
         continue-on-error: true
@@ -315,6 +439,34 @@ jobs:
           echo "Uninstalling Jenkins..."
           helm uninstall ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }}
           echo "✅ Jenkins uninstalled"
+
+      - name: Cleanup IRSA Resources
+        if: inputs.action == 'Destroy_Jenkins'
+        continue-on-error: true
+        run: |
+          echo "Cleaning up IRSA resources..."
+          
+          IAM_ROLE_NAME="Role-JenkinsKanikopushECR"
+          IAM_POLICY_NAME="Policy-JenkinsKanikopushECR"
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          
+          # Delete service account
+          kubectl delete sa jenkins-kaniko -n ${{ env.NAMESPACE }} --ignore-not-found=true
+          echo "✅ Service account deleted"
+          
+          # Detach policy from role
+          aws iam detach-role-policy \
+            --role-name $IAM_ROLE_NAME \
+            --policy-arn $POLICY_ARN 2>/dev/null || true
+          
+          # Delete IAM role
+          aws iam delete-role --role-name $IAM_ROLE_NAME 2>/dev/null || true
+          echo "✅ IAM role deleted"
+          
+          # Delete IAM policy
+          aws iam delete-policy --policy-arn $POLICY_ARN 2>/dev/null || true
+          echo "✅ IAM policy deleted"
 
       - name: Clean Up PVCs
         if: inputs.action == 'Destroy_Jenkins'
@@ -384,6 +536,7 @@ jobs:
           echo "#### Application" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Jenkins** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
           echo "- ✅ **Persistent Storage** (${{ inputs.storage_size }} EBS volume)" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **IRSA Configured** (Service Account: jenkins-kaniko with ECR access)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "---" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

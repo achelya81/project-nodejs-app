@@ -6,6 +6,7 @@ metadata:
     run: kaniko
   name: kaniko
 spec:
+  serviceAccountName: jenkins-kaniko
   containers:
   - name: kaniko
     image: gcr.io/kaniko-project/executor:debug
@@ -14,12 +15,13 @@ spec:
     tty: true
     resources:
       requests:
-        memory: "128Mi"
-        cpu: "100m"
+        memory: "256Mi"
+        cpu: "200m"
       limits:
         memory: "512Mi"
-        cpu: "300m"
+        cpu: "500m"
 '''
+
 
 podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
 
@@ -34,15 +36,31 @@ podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
                 
                 stage("Build and Push to ECR with Kaniko") {
                     sh """
-                    # ECR login for Kaniko (uses IAM role from node)
-                    aws ecr get-login-password --region us-east-1 | \
-                      /kaniko/executor \
-                        --context=\${WORKSPACE} \
-                        --dockerfile=Dockerfile \
-                        --destination=${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:${BUILD_NUMBER} \
-                        --destination=${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:latest \
-                        --cache=true \
-                        --cache-ttl=24h
+                    export AWS_REGION=us-east-1
+                    export ECR_REPO=nodejs-nyan-app/api
+                    export ECR_REGISTRY=${AWS_ACCOUNT_ID}.dkr.ecr.\${AWS_REGION}.amazonaws.com
+                    
+                    echo "=========================================="
+                    echo "Build Configuration"
+                    echo "=========================================="
+                    echo "✅ AWS Region: \${AWS_REGION}"
+                    echo "✅ ECR Repository: \${ECR_REPO}"
+                    echo "✅ Build Number: ${BUILD_NUMBER}"
+                    echo "✅ Image Tags:"
+                    echo "   - \${ECR_REGISTRY}/\${ECR_REPO}:${BUILD_NUMBER}"
+                    echo "   - \${ECR_REGISTRY}/\${ECR_REPO}:latest"
+                    echo "=========================================="
+                    echo ""
+                    
+                    # Kaniko will automatically use IRSA (IAM Role for Service Account)
+                    # to authenticate to ECR via the jenkins-kaniko service account
+                    /kaniko/executor \\
+                      --context=\${WORKSPACE} \\
+                      --dockerfile=Dockerfile \\
+                      --destination=\${ECR_REGISTRY}/\${ECR_REPO}:${BUILD_NUMBER} \\
+                      --destination=\${ECR_REGISTRY}/\${ECR_REPO}:latest \\
+                      --cache=true \\
+                      --cache-ttl=24h
                     """
                 }
             }
