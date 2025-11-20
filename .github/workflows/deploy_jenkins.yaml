@@ -165,6 +165,39 @@ jobs:
           echo "Checking storage classes..."
           kubectl get storageclass
 
+      - name: Create StorageClass
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Creating EBS StorageClass"
+          echo "=========================================="
+          
+          # Check if storage class exists
+          if kubectl get storageclass eks-ebs-storageclass 2>/dev/null; then
+            echo "✅ StorageClass already exists"
+          else
+            echo "Creating StorageClass..."
+            cat <<EOF | kubectl apply -f -
+          apiVersion: storage.k8s.io/v1
+          kind: StorageClass
+          metadata:
+            name: eks-ebs-storageclass
+          provisioner: ebs.csi.aws.com
+          parameters:
+            type: gp3
+            encrypted: "true"
+            fsType: ext4
+          volumeBindingMode: WaitForFirstConsumer
+          allowVolumeExpansion: true
+          reclaimPolicy: Delete
+          EOF
+            echo "✅ StorageClass created"
+          fi
+          
+          echo ""
+          echo "Available storage classes:"
+          kubectl get storageclass
+
       - name: Check Cluster Capacity
         if: inputs.action == 'Deploy_Jenkins'
         run: |
@@ -313,6 +346,14 @@ jobs:
           echo "Deleting namespace ${{ env.NAMESPACE }}..."
           kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
           echo "✅ Namespace deleted"
+
+      - name: Delete StorageClass
+        if: inputs.action == 'Destroy_Jenkins'
+        continue-on-error: true
+        run: |
+          echo "Deleting StorageClass..."
+          kubectl delete storageclass eks-ebs-storageclass --ignore-not-found=true
+          echo "✅ StorageClass deleted"
 
       - name: Verify Deployment
         if: inputs.action == 'Deploy_Jenkins'
