@@ -198,87 +198,14 @@ Update the repository URL in ArgoCD manifests:
 sed -i 's|https://github.com/K8-Team/project-nodejs-app.git|https://github.com/YOUR_USERNAME/project-nodejs-app.git|g' ArgoCD/*.yaml
 ```
 
----
 
-## Deployment Methods
 
-### Method 1: GitHub Actions (Recommended)
 
-#### Step 1: Create EKS Cluster
 
-1. Go to **Actions** tab in GitHub
-2. Select **"Create EKS Cluster with Terraform"**
-3. Click **"Run workflow"**
-4. Configure:
-   - **Action**: `Create_Cluster`
-   - **Region**: `us-east-1` (or your preferred region)
-   - **Cluster Name**: `my-eks-cluster`
-   - **Node Instance Type**: `t3.medium`
-   - **Desired Nodes**: `2`
-5. Click **"Run workflow"**
-6. Wait ~15-20 minutes for cluster creation
 
-#### Step 2: Build and Push Docker Images
 
-**Build API Image:**
-1. Go to **Actions** → **"Build/Push Image to AWS ECR"**
-2. Click **"Run workflow"**
-3. Configure:
-   - **Version Bump**: `patch`
-   - **Push on Test Failure**: `no`
-   - **Image Name**: `api`
-   - **ECR Region**: `us-east-1`
-   - **ECR Repository**: `nodejs-nyan-app`
-4. Click **"Run workflow"**
 
-**Build Web Image:**
-1. Repeat above steps with **Image Name**: `web`
-
-#### Step 3: Deploy Applications
-
-1. Go to **Actions** → **"Deploy NodeJS Nyancat with Helm"**
-2. Click **"Run workflow"**
-3. Configure:
-   - **Action**: `Deploy_Application`
-   - **Region**: `us-east-1`
-   - **Cluster Name**: `my-eks-cluster`
-   - **S3 Bucket**: `your-unique-bucket-name`
-   - **API Image Tag**: `latest`
-   - **Web Image Tag**: `latest`
-   - **MySQL Image Tag**: `8.0`
-4. Click **"Run workflow"**
-5. Wait ~10-15 minutes for deployment
-
-#### Step 4: Access Applications
-
-```bash
-# Configure kubectl
-aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
-
-# Check pods
-kubectl get pods -n nodejs
-
-# Port-forward to Web service
-kubectl port-forward -n nodejs svc/web-service 8080:80
-
-# Open browser: http://localhost:8080
-```
-
-### Method 2: GitOps with ArgoCD
-
-#### Step 1: Deploy ArgoCD
-
-1. Go to **Actions** → **"Deploy ArgoCD with Helm"**
-2. Click **"Run workflow"**
-3. Configure:
-   - **Action**: `Deploy_ArgoCD`
-   - **Region**: `us-east-1`
-   - **Cluster Name**: `my-eks-cluster`
-   - **Admin Password**: (leave empty for auto-generated)
-4. Click **"Run workflow"**
-5. Note the admin password from workflow output
-
-#### Step 2: Access ArgoCD UI
+## Access ArgoCD 
 
 ```bash
 # Port-forward to ArgoCD
@@ -286,70 +213,37 @@ kubectl port-forward -n argocd svc/argocd-server 8080:443
 
 # Open browser: https://localhost:8080
 # Username: admin
+# Get the current admin password hash
+kubectl get secret argocd-secret -n argocd -o jsonpath="{.data.admin\.password}" | base64 --decode
+echo ""
 # Password: (from workflow output)
 ```
 
-#### Step 3: Update ECR URLs
+
+
+
+
+
+
+## Access Jenkins
 
 ```bash
-# Get your AWS account ID
-ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-
-# Update ArgoCD manifests
-./ArgoCD/update-ecr-urls.sh $ACCOUNT_ID us-east-1
-
-# Commit and push changes
-git add ArgoCD/
-git commit -m "Update ECR URLs"
-git push
-```
-
-#### Step 4: Deploy Applications via ArgoCD
-
-```bash
-# Deploy using App of Apps pattern
-kubectl apply -f ArgoCD/nodejs-app-stack.yaml
-
-# Or deploy individually
-kubectl apply -f ArgoCD/mysql_app.yaml
-kubectl apply -f ArgoCD/api_app.yaml
-kubectl apply -f ArgoCD/web_app.yaml
-
-# Monitor deployment in ArgoCD UI
-```
-
-### Method 3: Jenkins CI/CD
-
-#### Step 1: Deploy Jenkins
-
-1. Go to **Actions** → **"Deploy Jenkins with Helm on ECR"**
-2. Click **"Run workflow"**
-3. Configure:
-   - **Action**: `Deploy_Jenkins`
-   - **Region**: `us-east-1`
-   - **Cluster Name**: `my-eks-cluster`
-   - **Storage Size**: `5Gi`
-4. Click **"Run workflow"**
-
-#### Step 2: Access Jenkins
-
-```bash
-# Get Jenkins password
-kubectl get secret -n jenkins jenkins -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode
-echo
-
 # Port-forward to Jenkins
 kubectl port-forward -n jenkins svc/jenkins 8080:8080
 
 # Open browser: http://localhost:8080
 # Username: admin
+# Get Jenkins password
+kubectl get secret -n jenkins jenkins -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode
+echo
 # Password: (from above command)
+
 ```
 
-#### Step 3: Configure Jenkins Pipeline
+### Configure Jenkins Pipeline
 
 1. In Jenkins UI, click **"New Item"**
-2. Enter name: `nodejs-nyan-app`
+2. Enter name: `CD`
 3. Select **"Pipeline"**
 4. Under **Pipeline**, select **"Pipeline script from SCM"**
 5. SCM: **Git**
@@ -357,67 +251,12 @@ kubectl port-forward -n jenkins svc/jenkins 8080:8080
 7. Script Path: `Jenkins-Deployment/Jenkinsfile`
 8. Click **"Save"**
 
-#### Step 4: Run Pipeline
 
-1. Click **"Build Now"**
-2. Monitor pipeline execution
-3. View logs for each stage
 
-### Method 4: Manual Deployment with Terraform and Helm
 
-#### Step 1: Create S3 Backend Bucket
 
-```bash
-cd Terraform/backend-bucket
 
-# Initialize Terraform
-terraform init
-
-# Create bucket
-terraform apply -auto-approve
-
-# Note the bucket name from output
-```
-
-#### Step 2: Deploy EKS Cluster
-
-```bash
-cd ../cluster
-
-# Initialize with backend
-terraform init \
-  -backend-config="bucket=YOUR_BUCKET_NAME" \
-  -backend-config="key=eks-cluster/terraform.tfstate" \
-  -backend-config="region=us-east-1"
-
-# Review plan
-terraform plan
-
-# Apply configuration
-terraform apply -auto-approve
-
-# Configure kubectl
-aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
-```
-
-#### Step 3: Build and Push Docker Images
-
-```bash
-# Login to ECR
-aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com
-
-# Build API image
-docker build -t api:latest .
-docker tag api:latest $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:latest
-docker push $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:latest
-
-# Build Web image
-docker build -t web:latest ./web
-docker tag web:latest $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web:latest
-docker push $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web:latest
-```
-
-#### Step 4: Deploy Applications with Helm
+## Deploy Applications with Helm
 
 ```bash
 # Create namespace
@@ -440,225 +279,4 @@ helm install web ./Kubernetes-Helm/web \
   --set deployment.image.repository=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web \
   --set deployment.image.tag=latest
 ```
-
----
-
-## Verification and Testing
-
-### Check Cluster Status
-
-```bash
-# View all resources
-kubectl get all -n nodejs
-
-# Check pods
-kubectl get pods -n nodejs -o wide
-
-# Check services
-kubectl get svc -n nodejs
-
-# Check HPA
-kubectl get hpa -n nodejs
-
-# Check PVC (for MySQL)
-kubectl get pvc -n nodejs
-```
-
-### Test Application Health
-
-```bash
-# Test API health endpoint
-kubectl port-forward -n nodejs svc/api-service 3000:80
-curl http://localhost:3000/health
-
-# Test Web application
-kubectl port-forward -n nodejs svc/web-service 8080:80
-# Open browser: http://localhost:8080
-```
-
-### View Logs
-
-```bash
-# API logs
-kubectl logs -n nodejs -l app=api --tail=50
-
-# Web logs
-kubectl logs -n nodejs -l app=web --tail=50
-
-# MySQL logs
-kubectl logs -n nodejs -l app=mysql --tail=50
-```
-
-### Monitor Resources
-
-```bash
-# Node resources
-kubectl top nodes
-
-# Pod resources
-kubectl top pods -n nodejs
-
-# Describe pod for details
-kubectl describe pod -n nodejs <pod-name>
-```
-
----
-
-## Troubleshooting
-
-### Common Issues
-
-#### 1. **Pods Not Starting**
-
-```bash
-# Check pod status
-kubectl get pods -n nodejs
-
-# Describe pod for events
-kubectl describe pod -n nodejs <pod-name>
-
-# Check logs
-kubectl logs -n nodejs <pod-name>
-
-# Common causes:
-# - Image pull errors (check ECR permissions)
-# - Resource limits (check node capacity)
-# - Configuration errors (check ConfigMaps/Secrets)
-```
-
-#### 2. **Image Pull Errors**
-
-```bash
-# Verify ECR repository exists
-aws ecr describe-repositories --region us-east-1
-
-# Check IRSA configuration
-kubectl describe sa -n nodejs
-
-# Verify IAM role has ECR permissions
-aws iam get-role --role-name Role-ArgoCD-Deployment
-```
-
-#### 3. **MySQL PVC Pending**
-
-```bash
-# Check EBS CSI driver
-kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
-
-# Check storage class
-kubectl get storageclass
-
-# Describe PVC for events
-kubectl describe pvc -n nodejs
-```
-
-#### 4. **Service Not Accessible**
-
-```bash
-# Check service endpoints
-kubectl get endpoints -n nodejs
-
-# Verify pod labels match service selector
-kubectl get pods -n nodejs --show-labels
-
-# Test service connectivity
-kubectl run test-pod --rm -it --image=busybox -- wget -O- http://api-service.nodejs.svc.cluster.local
-```
-
----
-
-## Cleanup
-
-### Delete Applications
-
-```bash
-# Using Helm
-helm uninstall mysql api web -n nodejs
-
-# Using ArgoCD
-kubectl delete -f ArgoCD/nodejs-app-stack.yaml
-
-# Delete namespace
-kubectl delete namespace nodejs
-```
-
-### Destroy EKS Cluster
-
-**Via GitHub Actions:**
-1. Go to **Actions** → **"Destroy EKS Cluster"**
-2. Click **"Run workflow"**
-3. Configure cluster name and region
-4. Click **"Run workflow"**
-
-**Via Terraform:**
-```bash
-cd Terraform/cluster
-terraform destroy -auto-approve
-```
-
-### Delete S3 Backend Bucket
-
-```bash
-cd Terraform/backend-bucket
-terraform destroy -auto-approve
-```
-
----
-
-## Project Structure
-
-```
-project-nodejs-app/
-├── .github/workflows/          # GitHub Actions CI/CD pipelines
-│   ├── create_api.yaml         # Build and push API image to ECR
-│   ├── create_web.yaml         # Build and push Web image to ECR
-│   ├── create_cluster.yaml     # Create EKS cluster with Terraform
-│   ├── destroy_cluster.yaml    # Destroy EKS cluster
-│   ├── deploy_application.yaml # Deploy full stack with Helm
-│   ├── deploy_argocd.yaml      # Deploy ArgoCD for GitOps
-│   └── deploy_jenkins.yaml     # Deploy Jenkins for CI/CD
-├── ArgoCD/                     # ArgoCD application manifests
-│   ├── api_app.yaml            # API application definition
-│   ├── web_app.yaml            # Web application definition
-│   ├── mysql_app.yaml          # MySQL application definition
-│   ├── nodejs-app-stack.yaml   # App of Apps (manages all)
-│   ├── README.md               # ArgoCD documentation
-│   └── QUICK_START.md          # Quick deployment guide
-├── Kubernetes-Helm/            # Helm charts for applications
-│   ├── api/                    # API Helm chart
-│   │   ├── Chart.yaml
-│   │   ├── values.yaml
-│   │   └── templates/
-│   ├── web/                    # Web Helm chart
-│   │   ├── Chart.yaml
-│   │   ├── values.yaml
-│   │   └── templates/
-│   └── mysql/                  # MySQL Helm chart
-│       ├── Chart.yaml
-│       ├── values.yaml
-│       └── templates/
-├── Terraform/                  # Infrastructure as Code
-│   ├── backend-bucket/         # S3 bucket for Terraform state
-│   ├── cluster/                # EKS cluster configuration
-│   ├── github-oidc-policy/     # GitHub OIDC authentication
-│   ├── helm-deploy/            # Helm deployment module
-│   └── modules/                # Reusable Terraform modules
-├── Jenkins-Deployment/         # Jenkins CI/CD configuration
-│   ├── Jenkinsfile             # Jenkins pipeline definition
-│   └── web/                    # Web-specific Jenkins config
-└── README.md                   # This file
-```
-
-
-### External Links
-
-- [AWS EKS Documentation](https://docs.aws.amazon.com/eks/)
-- [Terraform AWS Provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs)
-- [Helm Documentation](https://helm.sh/docs/)
-- [ArgoCD Documentation](https://argo-cd.readthedocs.io/)
-- [Jenkins Documentation](https://www.jenkins.io/doc/)
-- [Kubernetes Documentation](https://kubernetes.io/docs/)
-
----
-
 

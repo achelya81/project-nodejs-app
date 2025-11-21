@@ -299,9 +299,19 @@ jobs:
           
           # Update the secret with proper base64 encoding
           echo "Updating argocd-secret with admin password..."
-          kubectl patch secret argocd-secret -n ${{ env.NAMESPACE }} \
-            --type='json' \
-            -p="[{\"op\":\"replace\",\"path\":\"/data/admin.password\",\"value\":\"$ENCODED_HASH\"}]"
+          
+          # Check if admin.password field exists
+          if kubectl get secret argocd-secret -n ${{ env.NAMESPACE }} -o jsonpath='{.data.admin\.password}' 2>/dev/null | grep -q .; then
+            # Field exists, use replace
+            kubectl patch secret argocd-secret -n ${{ env.NAMESPACE }} \
+              --type='json' \
+              -p="[{\"op\":\"replace\",\"path\":\"/data/admin.password\",\"value\":\"$ENCODED_HASH\"}]"
+          else
+            # Field doesn't exist, use add
+            kubectl patch secret argocd-secret -n ${{ env.NAMESPACE }} \
+              --type='json' \
+              -p="[{\"op\":\"add\",\"path\":\"/data/admin.password\",\"value\":\"$ENCODED_HASH\"}]"
+          fi
           
           # Verify the update
           echo ""
