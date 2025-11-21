@@ -99,7 +99,7 @@ If your workflows in a **public repo** need to use a **private repo**, configure
 
 
 
-## 4.  **Configure GitHub Secrets**
+## 3.  **Configure GitHub Secrets**
 
 Go to your repo(with project) **Settings → Secrets and variables → Actions** and add:
 
@@ -112,7 +112,7 @@ Go to your repo(with project) **Settings → Secrets and variables → Actions**
 
 
 
-## 5.  Bastion VM on AWS(optional) - Install the following tools before deploying the application:
+## 4. (optional) Deploy Bastion VM on AWS  - Install the following tools before deploying the application:
 
 ### Deploy Ubuntu 22 VM 'Bastion' on your default VPC, and in security group open ports 22, 80 and 8080.  Install on VM next applications(optional):
 
@@ -124,8 +124,16 @@ Go to your repo(with project) **Settings → Secrets and variables → Actions**
 
 
 
+## 5. Deploy infrastrucutre
+- Run workflow **setup_github_oidc.yaml** - Configure GitHub OIDC provider and create all needed Roles for workflow authentication
+- Run workflow **create_buckets.yaml** - Create S3 bucket for Terraform state storage with versioning and encryption
+- Run workflow **create_clusters.yaml** - Provision EKS cluster with Terraform including VPC, node groups, IAM roles, and OIDC provider
+- Run workflow **deploy_applications.yaml** - Deploy full stack (MySQL, API, Web) with Metrics Server, EBS CSI driver, and HPA configuration
 
-## Access ArgoCD 
+
+
+## 6. Deploy/Access ArgoCD 
+- Run workflow **deploy_argocd.yaml** or deploy it manually from Bastion VM:
 
 ```bash
 # Port-forward to ArgoCD
@@ -145,7 +153,7 @@ echo ""
 
 
 
-## Access Jenkins
+## 7. Deploy/Access Jenkins
 
 ```bash
 # Port-forward to Jenkins
@@ -176,7 +184,7 @@ echo
 
 
 
-## Deploy Applications with Helm
+## Deploy NodeJS Applications with Helm:
 
 ```bash
 # Create namespace
