@@ -1,24 +1,4 @@
-properties([
-    parameters([
-        choice(
-            name: 'ACTION',
-            choices: ['deploy', 'destroy'],
-            description: 'Deploy or destroy the applications'
-        ),
-        string(
-            name: 'NAMESPACE',
-            defaultValue: 'nodejs',
-            description: 'Kubernetes namespace for deployment'
-        ),
-        string(
-            name: 'AWS_REGION',
-            defaultValue: 'us-east-1',
-            description: 'AWS region'
-        )
-    ])
-])
-
-
+def NAMESPACE = 'nodejs'
 def template = '''
 apiVersion: v1
 kind: Pod
@@ -59,8 +39,24 @@ spec:
         cpu: "500m"
 '''
 
-podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
+properties([
+    parameters([
+        choice(
+            name: 'ACTION',
+            choices: ['deploy', 'destroy'],
+            description: 'Deploy or destroy the applications'
+        ),
+        string(
+            name: 'AWS_REGION',
+            defaultValue: 'us-east-1',
+            description: 'AWS region'
+        )
+    ])
+])
 
+
+
+podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
     node("helm-deploy") {
         
         stage("Checkout SCM") {
@@ -85,8 +81,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                 stage("Create Namespace") {
                     container("kubectl") {
                         sh """
-                        kubectl create namespace ${params.NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
-                        echo "✅ Namespace ready: ${params.NAMESPACE}"
+                        kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
                         """
                     }
                 }
@@ -100,12 +95,12 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         rm -f templates/storageclass.yaml
                         
                         helm upgrade --install mysql . \\
-                            --namespace ${params.NAMESPACE} \\
+                            --namespace ${NAMESPACE} \\
                             --create-namespace \\
                             --set persistence.storageClass=eks-ebs-storageclass \\
                             --wait \\
                             --timeout 5m
-                        echo "✅ MySQL deployed"
+                        echo "MySQL deployed"
                         """
                     }
                 }
@@ -117,12 +112,12 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         
                         # Deploy API with ECR image
                         helm upgrade --install api . \\
-                            --namespace ${params.NAMESPACE} \\
+                            --namespace ${NAMESPACE} \\
                             --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app/api \\
                             --set deployment.image.tag=latest \\
                             --wait \\
                             --timeout 5m
-                        echo "✅ API deployed"
+                        echo "API deployed"
                         """
                     }
                 }
@@ -131,15 +126,13 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                     container("helm") {
                         sh """
                         cd Kubernetes-Helm/web
-                        
-                        # Deploy Web with ECR image
                         helm upgrade --install web . \\
-                            --namespace ${params.NAMESPACE} \\
+                            --namespace ${NAMESPACE} \\
                             --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app/web \\
                             --set deployment.image.tag=latest \\
                             --wait \\
                             --timeout 5m
-                        echo "✅ Web deployed"
+                        echo "Web deployed"
                         """
                     }
                 }
@@ -147,7 +140,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                 stage("Verify Deployment") {
                     container("kubectl") {
                         sh """
-                        kubectl get pods,svc,deployments,statefulsets,hpa -n ${params.NAMESPACE}
+                        kubectl get pods,svc,deployments,statefulsets,hpa -n ${NAMESPACE}
                         """
                     }
                 }
@@ -159,12 +152,12 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                             sleep(time: 30, unit: 'SECONDS')
                             
                             def apiUrl = sh(
-                                script: "kubectl get svc api-service -n ${params.NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo 'pending'",
+                                script: "kubectl get svc api-service -n ${NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo 'pending'",
                                 returnStdout: true
                             ).trim()
                             
                             def webUrl = sh(
-                                script: "kubectl get svc web-service -n ${params.NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo 'pending'",
+                                script: "kubectl get svc web-service -n ${NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo 'pending'",
                                 returnStdout: true
                             ).trim()
                             
@@ -203,7 +196,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
 """
                             } else {
                                 echo "⏳ LoadBalancers are still provisioning..."
-                                echo "Run: kubectl get svc -n ${params.NAMESPACE}"
+                                echo "Run: kubectl get svc -n ${NAMESPACE}"
                                 currentBuild.description = "⏳ LoadBalancers provisioning..."
                             }
                         }
@@ -216,9 +209,9 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                     container("helm") {
                         sh """
                         echo "Uninstalling applications..."
-                        helm uninstall web -n ${params.NAMESPACE} || true
-                        helm uninstall api -n ${params.NAMESPACE} || true
-                        helm uninstall mysql -n ${params.NAMESPACE} || true
+                        helm uninstall web -n ${NAMESPACE} || true
+                        helm uninstall api -n ${NAMESPACE} || true
+                        helm uninstall mysql -n ${NAMESPACE} || true
                         echo "✅ Applications uninstalled"
                         """
                     }
@@ -227,7 +220,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                 stage("Delete Namespace") {
                     container("kubectl") {
                         sh """
-                        kubectl delete namespace ${params.NAMESPACE} --ignore-not-found=true
+                        kubectl delete namespace ${NAMESPACE} --ignore-not-found=true
                         echo "✅ Namespace deleted"
                         """
                     }
