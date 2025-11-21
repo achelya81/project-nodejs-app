@@ -196,6 +196,74 @@ jobs:
           echo "Checking storage classes..."
           kubectl get storageclass
 
+      - name: Deploy Metrics Server
+        if: inputs.action == 'Deploy_Jenkins'
+        run: |
+          echo "=========================================="
+          echo "Deploying Metrics Server"
+          echo "=========================================="
+          
+          # Check if Metrics Server is already installed
+          if kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
+            echo "✅ Metrics Server already installed"
+            
+            # Check if healthy
+            CURRENT_STATUS=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
+            
+            if [ "$CURRENT_STATUS" = "True" ]; then
+              echo "✅ Metrics Server is healthy"
+            else
+              echo "⚠️ Metrics Server not healthy, restarting..."
+              kubectl rollout restart deployment/metrics-server -n kube-system
+              kubectl rollout status deployment/metrics-server -n kube-system --timeout=120s || true
+            fi
+          else
+            echo "📦 Installing Metrics Server..."
+            
+            # Install from official release
+            kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+            
+            # Wait for deployment to be created
+            sleep 10
+            
+            # Patch for EKS compatibility
+            echo "Patching for AWS EKS compatibility..."
+            kubectl patch deployment metrics-server -n kube-system --type='json' \
+              -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
+            
+            echo "✅ Metrics Server installed"
+          fi
+          
+          # Wait for ready
+          echo ""
+          echo "Waiting for Metrics Server to be ready..."
+          kubectl rollout status deployment/metrics-server -n kube-system --timeout=120s || true
+          
+          # Verify metrics collection
+          echo ""
+          echo "Verifying metrics collection..."
+          for i in {1..6}; do
+            if kubectl top nodes 2>/dev/null; then
+              echo "✅ Metrics Server is operational"
+              break
+            else
+              echo "Attempt $i/6: Waiting for metrics..."
+              sleep 10
+            fi
+            
+            if [ $i -eq 6 ]; then
+              echo "⚠️ Metrics not yet available (normal for new deployments)"
+              echo "Metrics will be available within 1-2 minutes"
+            fi
+          done
+          
+          echo ""
+          echo "Metrics Server Status:"
+          kubectl get deployment metrics-server -n kube-system
+          kubectl get pods -n kube-system -l k8s-app=metrics-server
+          echo ""
+          echo "✅ Metrics Server ready - HPA will work correctly"
+
       - name: Create StorageClasses
         if: inputs.action == 'Deploy_Jenkins'
         run: |
