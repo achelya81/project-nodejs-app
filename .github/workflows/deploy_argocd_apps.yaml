@@ -20,7 +20,7 @@ on:
         type: string
         default: "my-eks-cluster"
       app_files:
-        description: "ArgoCD app files to deploy (comma-separated, without .yaml). Examples: 'api_app', 'web_app,mysql_app', 'all', 'delete_all'"
+        description: "ArgoCD app files to deploy: 'all', 'delete_all'"
         required: true
         type: string
         default: "all"
