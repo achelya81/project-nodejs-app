@@ -1,4 +1,4 @@
-name: Deploy ArgoCD Applications
+name: Deploy to clusters with ArgoCD
 
 on:
   workflow_dispatch:
@@ -19,17 +19,11 @@ on:
         required: true
         type: string
         default: "my-eks-cluster"
-      deploy_option:
-        description: "Deployment option"
+      app_files:
+        description: "ArgoCD app files to deploy (comma-separated, without .yaml). Examples: 'api_app', 'web_app,mysql_app', 'all', 'delete_all'"
         required: true
-        type: choice
-        options:
-          - Deploy_All
-          - Deploy_API_Only
-          - Deploy_Web_Only
-          - Deploy_MySQL_Only
-          - Delete_All
-        default: Deploy_All
+        type: string
+        default: "all"
 
 jobs:
   deploy-apps:
@@ -113,8 +107,35 @@ jobs:
           echo "ArgoCD namespace exists"
           kubectl get pods -n argocd
 
+      - name: Parse and Validate Input
+        id: parse_input
+        run: |
+          INPUT="${{ inputs.app_files }}"
+          echo "Input: $INPUT"
+          
+          # Convert to lowercase and trim
+          INPUT=$(echo "$INPUT" | tr '[:upper:]' '[:lower:]' | xargs)
+          
+          # Handle special cases
+          if [ "$INPUT" = "all" ]; then
+            FILES="api_app,web_app,mysql_app"
+            ACTION="deploy"
+          elif [ "$INPUT" = "delete_all" ] || [ "$INPUT" = "delete" ]; then
+            FILES="api_app,web_app,mysql_app"
+            ACTION="delete"
+          else
+            FILES="$INPUT"
+            ACTION="deploy"
+          fi
+          
+          echo "files=$FILES" >> $GITHUB_OUTPUT
+          echo "action=$ACTION" >> $GITHUB_OUTPUT
+          echo ""
+          echo "Parsed files: $FILES"
+          echo "Action: $ACTION"
+
       - name: Deploy Applications with Dynamic Values
-        if: contains(inputs.deploy_option, 'Deploy')
+        if: steps.parse_input.outputs.action == 'deploy'
         env:
           AWS_ACCOUNT_ID: ${{ steps.account.outputs.account_id }}
           AWS_REGION: ${{ inputs.region }}
@@ -128,54 +149,124 @@ jobs:
           echo "ECR Registry: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
           echo ""
           
+          FILES="${{ steps.parse_input.outputs.files }}"
+          
+          # Convert comma-separated list to array
+          IFS=',' read -ra FILE_ARRAY <<< "$FILES"
+          
+          DEPLOYED_COUNT=0
+          FAILED_COUNT=0
+          
           # Function to deploy application
           deploy_app() {
-            local APP_NAME=$1
-            local TEMPLATE_FILE=$2
+            local APP_FILE=$1
             
-            echo "Deploying $APP_NAME..."
+            # Remove .yaml extension if present
+            APP_FILE=$(echo "$APP_FILE" | sed 's/\.yaml$//' | xargs)
+            
+            echo ""
+            echo "Processing: $APP_FILE"
+            echo "---"
+            
+            # Check if template exists
+            TEMPLATE_FILE="ArgoCD/${APP_FILE}.yaml.template"
+            REGULAR_FILE="ArgoCD/${APP_FILE}.yaml"
             
             if [ -f "$TEMPLATE_FILE" ]; then
-              # Use template with envsubst
-              envsubst < "$TEMPLATE_FILE" | kubectl apply -f -
-              echo "✓ $APP_NAME deployed from template"
+              echo "Found template: $TEMPLATE_FILE"
+              echo "Replacing placeholders and deploying..."
+              
+              if envsubst < "$TEMPLATE_FILE" | kubectl apply -f -; then
+                echo "✓ $APP_FILE deployed successfully from template"
+                ((DEPLOYED_COUNT++))
+              else
+                echo "✗ Failed to deploy $APP_FILE from template"
+                ((FAILED_COUNT++))
+              fi
+              
+            elif [ -f "$REGULAR_FILE" ]; then
+              echo "Found regular file: $REGULAR_FILE"
+              echo "Deploying without template processing..."
+              
+              if kubectl apply -f "$REGULAR_FILE"; then
+                echo "✓ $APP_FILE deployed successfully"
+                ((DEPLOYED_COUNT++))
+              else
+                echo "✗ Failed to deploy $APP_FILE"
+                ((FAILED_COUNT++))
+              fi
+              
             else
-              # Use regular file
-              kubectl apply -f "ArgoCD/${APP_NAME}_app.yaml"
-              echo "✓ $APP_NAME deployed"
+              echo "✗ Error: Neither $TEMPLATE_FILE nor $REGULAR_FILE found"
+              echo "Available files in ArgoCD/:"
+              ls -la ArgoCD/ | grep -E '\.yaml$|\.yaml\.template$' || echo "No YAML files found"
+              ((FAILED_COUNT++))
             fi
           }
           
-          # Deploy based on option
-          case "${{ inputs.deploy_option }}" in
-            "Deploy_All")
-              deploy_app "mysql" ""
-              deploy_app "api" "ArgoCD/api_app.yaml.template"
-              deploy_app "web" "ArgoCD/web_app.yaml.template"
-              ;;
-            "Deploy_API_Only")
-              deploy_app "api" "ArgoCD/api_app.yaml.template"
-              ;;
-            "Deploy_Web_Only")
-              deploy_app "web" "ArgoCD/web_app.yaml.template"
-              ;;
-            "Deploy_MySQL_Only")
-              deploy_app "mysql" ""
-              ;;
-          esac
+          # Deploy each file
+          for APP_FILE in "${FILE_ARRAY[@]}"; do
+            deploy_app "$APP_FILE"
+          done
           
           echo ""
-          echo "Applications deployed successfully!"
+          echo "=========================================="
+          echo "Deployment Summary"
+          echo "=========================================="
+          echo "Successfully deployed: $DEPLOYED_COUNT"
+          echo "Failed: $FAILED_COUNT"
+          echo ""
+          
+          if [ $FAILED_COUNT -gt 0 ]; then
+            echo "Warning: Some deployments failed"
+            exit 1
+          fi
+          
+          echo "All applications deployed successfully!"
 
       - name: Delete Applications
-        if: inputs.deploy_option == 'Delete_All'
+        if: steps.parse_input.outputs.action == 'delete'
         run: |
-          echo "Deleting ArgoCD applications..."
-          kubectl delete application api web mysql -n argocd --ignore-not-found=true
-          echo "Applications deleted"
+          echo "=========================================="
+          echo "Deleting ArgoCD Applications"
+          echo "=========================================="
+          echo ""
+          
+          FILES="${{ steps.parse_input.outputs.files }}"
+          
+          # Convert comma-separated list to array
+          IFS=',' read -ra FILE_ARRAY <<< "$FILES"
+          
+          DELETED_COUNT=0
+          
+          # Function to delete application
+          delete_app() {
+            local APP_FILE=$1
+            
+            # Remove .yaml extension and _app suffix if present
+            APP_FILE=$(echo "$APP_FILE" | sed 's/\.yaml$//' | xargs)
+            APP_NAME=$(echo "$APP_FILE" | sed 's/_app$//')
+            
+            echo "Deleting application: $APP_NAME"
+            
+            if kubectl delete application "$APP_NAME" -n argocd --ignore-not-found=true; then
+              echo "✓ $APP_NAME deleted"
+              ((DELETED_COUNT++))
+            else
+              echo "✗ Failed to delete $APP_NAME"
+            fi
+          }
+          
+          # Delete each application
+          for APP_FILE in "${FILE_ARRAY[@]}"; do
+            delete_app "$APP_FILE"
+          done
+          
+          echo ""
+          echo "Deleted $DELETED_COUNT application(s)"
 
       - name: Wait for Applications to Sync
-        if: contains(inputs.deploy_option, 'Deploy')
+        if: steps.parse_input.outputs.action == 'deploy'
         run: |
           echo "Waiting for applications to sync..."
           sleep 10
@@ -186,19 +277,28 @@ jobs:
           
           echo ""
           echo "Checking sync status..."
-          for app in api web mysql; do
-            if kubectl get application $app -n argocd 2>/dev/null; then
-              STATUS=$(kubectl get application $app -n argocd -o jsonpath='{.status.sync.status}' 2>/dev/null || echo "Unknown")
-              HEALTH=$(kubectl get application $app -n argocd -o jsonpath='{.status.health.status}' 2>/dev/null || echo "Unknown")
-              echo "  $app: Sync=$STATUS, Health=$HEALTH"
+          
+          FILES="${{ steps.parse_input.outputs.files }}"
+          IFS=',' read -ra FILE_ARRAY <<< "$FILES"
+          
+          for APP_FILE in "${FILE_ARRAY[@]}"; do
+            # Remove .yaml extension and _app suffix to get app name
+            APP_FILE=$(echo "$APP_FILE" | sed 's/\.yaml$//' | xargs)
+            APP_NAME=$(echo "$APP_FILE" | sed 's/_app$//')
+            
+            if kubectl get application "$APP_NAME" -n argocd 2>/dev/null; then
+              STATUS=$(kubectl get application "$APP_NAME" -n argocd -o jsonpath='{.status.sync.status}' 2>/dev/null || echo "Unknown")
+              HEALTH=$(kubectl get application "$APP_NAME" -n argocd -o jsonpath='{.status.health.status}' 2>/dev/null || echo "Unknown")
+              echo "  $APP_NAME: Sync=$STATUS, Health=$HEALTH"
             fi
           done
 
       - name: Deployment Summary
-        if: contains(inputs.deploy_option, 'Deploy')
+        if: steps.parse_input.outputs.action == 'deploy'
         run: |
           AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
           AWS_REGION="${{ inputs.region }}"
+          FILES="${{ steps.parse_input.outputs.files }}"
           
           echo "### ArgoCD Applications Deployed!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -207,25 +307,18 @@ jobs:
           echo "**AWS Region:** \`$AWS_REGION\`" >> $GITHUB_STEP_SUMMARY
           echo "**ECR Registry:** \`${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com\`" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Input:** \`${{ inputs.app_files }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Applications Deployed" >> $GITHUB_STEP_SUMMARY
           
-          case "${{ inputs.deploy_option }}" in
-            "Deploy_All")
-              echo "- ✅ MySQL" >> $GITHUB_STEP_SUMMARY
-              echo "- ✅ API" >> $GITHUB_STEP_SUMMARY
-              echo "- ✅ Web" >> $GITHUB_STEP_SUMMARY
-              ;;
-            "Deploy_API_Only")
-              echo "- ✅ API" >> $GITHUB_STEP_SUMMARY
-              ;;
-            "Deploy_Web_Only")
-              echo "- ✅ Web" >> $GITHUB_STEP_SUMMARY
-              ;;
-            "Deploy_MySQL_Only")
-              echo "- ✅ MySQL" >> $GITHUB_STEP_SUMMARY
-              ;;
-          esac
+          # Convert comma-separated list to array
+          IFS=',' read -ra FILE_ARRAY <<< "$FILES"
+          
+          for APP_FILE in "${FILE_ARRAY[@]}"; do
+            APP_FILE=$(echo "$APP_FILE" | sed 's/\.yaml$//' | xargs)
+            APP_NAME=$(echo "$APP_FILE" | sed 's/_app$//')
+            echo "- ✅ $APP_NAME" >> $GITHUB_STEP_SUMMARY
+          done
           
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Image Repositories" >> $GITHUB_STEP_SUMMARY
@@ -249,6 +342,12 @@ jobs:
           echo "# Manually sync application" >> $GITHUB_STEP_SUMMARY
           echo "kubectl patch application api -n argocd --type merge -p '{\"operation\":{\"initiatedBy\":{\"username\":\"admin\"},\"sync\":{}}}'" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Examples for Next Deployment" >> $GITHUB_STEP_SUMMARY
+          echo "- Deploy single app: \`api_app\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Deploy multiple apps: \`api_app,web_app\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Deploy all apps: \`all\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Delete all apps: \`delete_all\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Restore Original CIDRs
         if: always()
