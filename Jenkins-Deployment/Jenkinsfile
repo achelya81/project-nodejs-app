@@ -39,6 +39,7 @@ spec:
         cpu: "500m"
 '''
 
+
 properties([
     parameters([
         choice(
@@ -61,8 +62,6 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
         
         stage("Checkout SCM") {
             container("kubectl") {
-                // For private repo, add GitHub credentials in Jenkins with ID 'github-token'
-                // Then uncomment the credentialsId line below
                 checkout([
                     $class: 'GitSCM',
                     branches: [[name: '*/main']],
@@ -163,18 +162,17 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                             
                             if (apiUrl != 'pending' && webUrl != 'pending') {
                                 echo """
-* * *  Access URLs  * * * 
+            * * * *  Application Access URLs  * * * *
    Web: http://${webUrl}
    API: http://${apiUrl}/api/status
 
-========================================
 """
                                
 
                             } else {
-                                echo "⏳ LoadBalancers are still provisioning..."
+                                echo " LoadBalancers are still provisioning..."
                                 echo "Run: kubectl get svc -n ${NAMESPACE}"
-                                currentBuild.description = "⏳ LoadBalancers provisioning..."
+                                currentBuild.description = " LoadBalancers provisioning..."
                             }
                         }
                     }
@@ -189,7 +187,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         helm uninstall web -n ${NAMESPACE} || true
                         helm uninstall api -n ${NAMESPACE} || true
                         helm uninstall mysql -n ${NAMESPACE} || true
-                        echo "✅ Applications uninstalled"
+                        echo "Applications uninstalled"
                         """
                     }
                 }
@@ -198,7 +196,6 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                     container("kubectl") {
                         sh """
                         kubectl delete namespace ${NAMESPACE} --ignore-not-found=true
-                        echo "✅ Namespace deleted"
                         """
                     }
                 }
