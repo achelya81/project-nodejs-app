@@ -78,14 +78,14 @@ jobs:
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
-          echo "✅ AWS Account: $ACCOUNT_ID"
+          echo "AWS Account: $ACCOUNT_ID"
 
       - name: Verify EKS Cluster
         run: |
           if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
-            echo "✅ EKS cluster found"
+            echo "EKS cluster found"
           else
-            echo "❌ EKS cluster not found"
+            echo "EKS cluster not found"
             exit 1
           fi
 
@@ -94,7 +94,7 @@ jobs:
         run: |
           RUNNER_IP=$(curl -s https://api.ipify.org)
           echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
-          echo "✅ Runner IP: $RUNNER_IP"
+          echo "Runner IP: $RUNNER_IP"
           
           CURRENT_CIDRS=$(aws eks describe-cluster \
             --name ${{ inputs.cluster_name }} \
@@ -111,7 +111,7 @@ jobs:
           aws eks wait cluster-active \
             --name ${{ inputs.cluster_name }} \
             --region ${{ inputs.region }}
-          echo "✅ Cluster access updated"
+          echo "Cluster access updated"
 
       - name: Create EKS Access Entry
         continue-on-error: true
@@ -147,7 +147,7 @@ jobs:
             aws s3api put-bucket-encryption --bucket "$BUCKET_NAME" \
               --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
           fi
-          echo "✅ S3 bucket ready"
+          echo "S3 bucket ready"
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -159,7 +159,7 @@ jobs:
         run: |
           aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
           kubectl cluster-info
-          echo "✅ kubectl configured"
+          echo "kubectl configured"
 
       - name: Create Namespace
         if: inputs.action == 'Deploy_Application'
@@ -167,31 +167,29 @@ jobs:
           kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || echo "Namespace exists"
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-name- --overwrite 2>/dev/null || true
           kubectl annotate namespace ${{ env.NAMESPACE }} meta.helm.sh/release-namespace- --overwrite 2>/dev/null || true
-          echo "✅ Namespace ready"
+          echo "Namespace ready"
 
       - name: Deploy Metrics Server
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "=========================================="
           echo "Deploying Metrics Server"
-          echo "=========================================="
           
           # Check if Metrics Server is already installed
           if kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
-            echo "✅ Metrics Server already installed"
+            echo "Metrics Server already installed"
             
             # Check if healthy
             CURRENT_STATUS=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
             
             if [ "$CURRENT_STATUS" = "True" ]; then
-              echo "✅ Metrics Server is healthy"
+              echo "Metrics Server is healthy"
             else
-              echo "⚠️ Metrics Server not healthy, restarting..."
+              echo "Metrics Server not healthy, restarting..."
               kubectl rollout restart deployment/metrics-server -n kube-system
               kubectl rollout status deployment/metrics-server -n kube-system --timeout=120s || true
             fi
           else
-            echo "📦 Installing Metrics Server..."
+            echo "Installing Metrics Server..."
             
             # Install from official release
             kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
@@ -204,7 +202,7 @@ jobs:
             kubectl patch deployment metrics-server -n kube-system --type='json' \
               -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
             
-            echo "✅ Metrics Server installed"
+            echo "Metrics Server installed"
           fi
           
           # Wait for ready
@@ -217,7 +215,7 @@ jobs:
           echo "Verifying metrics collection..."
           for i in {1..6}; do
             if kubectl top nodes 2>/dev/null; then
-              echo "✅ Metrics Server is operational"
+              echo "Metrics Server is operational"
               break
             else
               echo "Attempt $i/6: Waiting for metrics..."
@@ -225,7 +223,7 @@ jobs:
             fi
             
             if [ $i -eq 6 ]; then
-              echo "⚠️ Metrics not yet available (normal for new deployments)"
+              echo "Metrics not yet available (normal for new deployments)"
               echo "Metrics will be available within 1-2 minutes"
             fi
           done
@@ -235,21 +233,19 @@ jobs:
           kubectl get deployment metrics-server -n kube-system
           kubectl get pods -n kube-system -l k8s-app=metrics-server
           echo ""
-          echo "✅ Metrics Server ready - HPA will work correctly"
+          echo "Metrics Server ready - HPA will work correctly"
 
       - name: Clean Up Existing Deployments
         if: inputs.action == 'Deploy_Application'
         continue-on-error: true
         run: |
-          echo "=========================================="
           echo "Cleaning Up Existing Deployments"
-          echo "=========================================="
           echo ""
           echo "Current pods in namespace:"
           kubectl get pods -n ${{ env.NAMESPACE }} -o wide || echo "No pods found"
           echo ""
           
-          echo "⚠️ Deleting existing deployments to free up cluster capacity..."
+          echo "Deleting existing deployments to free up cluster capacity..."
           kubectl delete deployment api web -n ${{ env.NAMESPACE }} --ignore-not-found=true --wait=false
           kubectl delete statefulset mysql -n ${{ env.NAMESPACE }} --ignore-not-found=true --wait=false
           
@@ -263,14 +259,12 @@ jobs:
           echo "Remaining pods:"
           kubectl get pods -n ${{ env.NAMESPACE }} || echo "No pods remaining"
           echo ""
-          echo "✅ Cleanup complete - cluster capacity freed"
+          echo "Cleanup complete - cluster capacity freed"
 
       - name: Fix EBS CSI Driver
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "=========================================="
           echo "Fixing EBS CSI Driver"
-          echo "=========================================="
           
           ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
           EBS_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/Role-CSIdriverECRtoEBS"
@@ -278,11 +272,11 @@ jobs:
           echo "EBS CSI Driver IAM Role: $EBS_ROLE_ARN"
           
           if ! aws iam get-role --role-name "Role-CSIdriverECRtoEBS" 2>/dev/null; then
-            echo "❌ IAM role not found - it should have been created by Terraform"
+            echo "IAM role not found - it should have been created by Terraform"
             echo "You need to run the create_cluster workflow first"
             exit 1
           fi
-          echo "✅ IAM role exists"
+          echo "IAM role exists"
           echo ""
           
           echo "Current EBS CSI addon status:"
@@ -297,7 +291,7 @@ jobs:
           echo ""
           
           if [ "$ADDON_STATUS" = "ACTIVE" ]; then
-            echo "✅ EBS CSI driver is already active"
+            echo "EBS CSI driver is already active"
             kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
           elif [ "$ADDON_STATUS" = "NOT_FOUND" ]; then
             echo "Installing EBS CSI driver..."
@@ -312,9 +306,9 @@ jobs:
               --cluster-name ${{ inputs.cluster_name }} \
               --addon-name aws-ebs-csi-driver \
               --region ${{ inputs.region }}
-            echo "✅ EBS CSI driver installed"
+            echo "EBS CSI driver installed"
           else
-            echo "⚠️ EBS CSI driver in state: $ADDON_STATUS"
+            echo "EBS CSI driver in state: $ADDON_STATUS"
             echo "Removing and reinstalling..."
             aws eks delete-addon \
               --cluster-name ${{ inputs.cluster_name }} \
@@ -334,7 +328,7 @@ jobs:
               --cluster-name ${{ inputs.cluster_name }} \
               --addon-name aws-ebs-csi-driver \
               --region ${{ inputs.region }}
-            echo "✅ EBS CSI driver reinstalled"
+            echo "EBS CSI driver reinstalled"
           fi
           
           echo ""
@@ -349,19 +343,17 @@ jobs:
           echo "EBS CSI Driver pods: $READY_COUNT/$TOTAL_COUNT ready"
           
           if [ "$READY_COUNT" -lt 2 ]; then
-            echo "❌ Not enough EBS CSI driver pods are ready (need at least 2)"
+            echo "Not enough EBS CSI driver pods are ready (need at least 2)"
             kubectl describe pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
             exit 1
           fi
           
-          echo "✅ EBS CSI driver is fully operational"
+          echo "EBS CSI driver is fully operational"
 
       - name: Check Cluster Capacity
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "=========================================="
           echo "Cluster Resource Check"
-          echo "=========================================="
           echo ""
           echo "Nodes:"
           kubectl get nodes -o wide
@@ -375,41 +367,55 @@ jobs:
           echo "Pod Count per Node:"
           kubectl get pods -A -o json | jq -r '.items[] | .spec.nodeName' | sort | uniq -c
           echo ""
-          echo "⚠️ NOTE: If cluster is full, deployment will fail"
+          echo "NOTE: If cluster is full, deployment will fail"
 
       # ==========================================
       # DEPLOY APPLICATIONS
       # ==========================================
+      - name: Clean Up Existing StorageClass
+        if: inputs.action == 'Deploy_Application'
+        run: |
+          echo "Cleaning up existing StorageClass if present"
+          
+          # Delete eks-ebs-storageclass if it exists (will be recreated by Helm)
+          if kubectl get storageclass eks-ebs-storageclass 2>/dev/null; then
+            echo "Found existing eks-ebs-storageclass, deleting it..."
+            kubectl delete storageclass eks-ebs-storageclass
+            echo "StorageClass deleted"
+          else
+            echo "No existing eks-ebs-storageclass found"
+          fi
+          
+          echo ""
+          echo "Current StorageClasses:"
+          kubectl get storageclass
+
       - name: Update Default StorageClass
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "=========================================="
           echo "Updating Default StorageClass Configuration"
-          echo "=========================================="
           
           # Remove default annotation from gp2 if it exists
           if kubectl get storageclass gp2 2>/dev/null; then
             echo "Removing default annotation from gp2 StorageClass..."
             kubectl annotate storageclass gp2 storageclass.kubernetes.io/is-default-class=false --overwrite
-            echo "✅ gp2 is no longer the default StorageClass"
+            echo "gp2 is no longer the default StorageClass"
           else
-            echo "ℹ️ gp2 StorageClass not found (skipping)"
+            echo "gp2 StorageClass not found (skipping)"
           fi
           
           echo ""
           echo "Current StorageClasses:"
           kubectl get storageclass
           echo ""
-          echo "Note: custom-eks-ebs will be set as default when MySQL Helm chart is deployed"
+          echo "Note: eks-ebs-storageclass will be created by MySQL Helm chart"
 
       - name: Deploy MySQL
         if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
         id: mysql_deploy
         run: |
-          echo "=========================================="
           echo "Deploying MySQL Database with Persistent Volume"
-          echo "=========================================="
           
           # Clean up any existing broken MySQL deployment
           echo "Cleaning up any existing MySQL resources..."
@@ -434,15 +440,13 @@ jobs:
             -var="image_repository=mysql" \
             -var="image_tag=${{ inputs.mysql_image_tag }}"
           
-          echo "✅ MySQL deployed with persistent storage"
+          echo "MySQL deployed with persistent storage"
 
       - name: Debug MySQL Deployment
         if: inputs.action == 'Deploy_Application' && always()
         continue-on-error: true
         run: |
-          echo "=========================================="
           echo "MySQL Deployment Status"
-          echo "=========================================="
           echo ""
           echo "Pods:"
           kubectl get pods -n ${{ env.NAMESPACE }} -l app=mysql -o wide || echo "No pods found"
@@ -480,13 +484,13 @@ jobs:
             echo "Attempt $i/30: PVC Status = $PVC_STATUS"
             
             if [ "$PVC_STATUS" = "Bound" ]; then
-              echo "✅ PVC is bound to a PersistentVolume"
+              echo "PVC is bound to a PersistentVolume"
               kubectl get pvc -n ${{ env.NAMESPACE }} -l app=mysql
               break
             elif [ "$PVC_STATUS" = "NotFound" ]; then
-              echo "⚠️ PVC not found yet, waiting..."
+              echo "PVC not found yet, waiting..."
             elif [ "$PVC_STATUS" = "Pending" ]; then
-              echo "⚠️ PVC is pending..."
+              echo "PVC is pending..."
               if [ $i -eq 15 ]; then
                 echo ""
                 echo "PVC stuck in Pending state. Checking details:"
@@ -496,7 +500,7 @@ jobs:
             
             if [ $i -eq 30 ]; then
               echo ""
-              echo "❌ PVC failed to bind after 60 seconds"
+              echo "PVC failed to bind after 60 seconds"
               kubectl describe pvc -n ${{ env.NAMESPACE }} -l app=mysql
               echo ""
               echo "EBS CSI Driver status:"
@@ -522,15 +526,13 @@ jobs:
           kubectl get pvc -n ${{ env.NAMESPACE }} -l app=mysql
           
           echo ""
-          echo "✅ MySQL is ready with persistent storage"
+          echo "MySQL is ready with persistent storage"
 
       - name: Deploy API
         if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
         run: |
-          echo "=========================================="
           echo "Deploying API Application"
-          echo "=========================================="
           
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
@@ -547,22 +549,20 @@ jobs:
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/api" \
             -var="image_tag=${{ inputs.api_image_tag }}"
           
-          echo "✅ API deployed"
+          echo "API deployed"
 
       - name: Wait for API
         if: inputs.action == 'Deploy_Application'
         run: |
           echo "Waiting for API to be ready..."
           kubectl rollout status deployment/api -n ${{ env.NAMESPACE }} --timeout=3m
-          echo "✅ API is ready"
+          echo "API is ready"
 
       - name: Deploy Web
         if: inputs.action == 'Deploy_Application'
         working-directory: ${{ env.TF_DIR }}
         run: |
-          echo "=========================================="
           echo "Deploying Web Application"
-          echo "=========================================="
           
           terraform init -reconfigure \
             -backend-config="bucket=${{ steps.bucket_name.outputs.bucket_name }}" \
@@ -579,21 +579,19 @@ jobs:
             -var="image_repository=${{ steps.account.outputs.account_id }}.dkr.ecr.${{ inputs.region }}.amazonaws.com/${{ env.ECR_REPO_PREFIX }}/web" \
             -var="image_tag=${{ inputs.web_image_tag }}"
           
-          echo "✅ Web deployed"
+          echo "Web deployed"
 
       - name: Wait for Web
         if: inputs.action == 'Deploy_Application'
         run: |
           echo "Waiting for Web to be ready..."
           kubectl rollout status deployment/web -n ${{ env.NAMESPACE }} --timeout=3m
-          echo "✅ Web is ready"
+          echo "Web is ready"
 
       - name: Verify HPA Status
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "=========================================="
           echo "Horizontal Pod Autoscaler (HPA) Status"
-          echo "=========================================="
           echo ""
           
           # Wait a moment for HPA to initialize
@@ -609,7 +607,7 @@ jobs:
           
           # Check if metrics are available
           echo "Current Pod Metrics:"
-          kubectl top pods -n ${{ env.NAMESPACE }} 2>/dev/null || echo "⚠️ Metrics not yet available (this is normal, wait 1-2 minutes)"
+          kubectl top pods -n ${{ env.NAMESPACE }} 2>/dev/null || echo "Metrics not yet available (this is normal, wait 1-2 minutes)"
           echo ""
           
           # Verify HPA can read metrics
@@ -621,11 +619,11 @@ jobs:
           echo ""
           
           if [ "$API_HPA_CPU" = "unknown" ] || [ "$WEB_HPA_CPU" = "unknown" ]; then
-            echo "ℹ️ HPA metrics showing as 'unknown' - this is normal for new deployments"
+            echo "HPA metrics showing as 'unknown' - this is normal for new deployments"
             echo "   Metrics will be available within 1-2 minutes after pods are running"
             echo "   HPA will automatically start working once metrics are available"
           else
-            echo "✅ HPA is operational and collecting metrics"
+            echo "HPA is operational and collecting metrics"
           fi
           
           echo ""
@@ -633,7 +631,7 @@ jobs:
           echo "- API: Scales 1-5 replicas based on CPU (50%) and Memory (80%)"
           echo "- Web: Scales 1-5 replicas based on CPU (50%) and Memory (80%)"
           echo ""
-          echo "✅ HPA is configured and will autoscale based on load"
+          echo "HPA is configured and will autoscale based on load"
 
       # ==========================================
       # DESTROY (Reverse Order)
@@ -706,7 +704,7 @@ jobs:
         continue-on-error: true
         run: |
           kubectl delete pvc -n ${{ env.NAMESPACE }} -l app=mysql --ignore-not-found=true
-          echo "✅ PVCs cleaned up"
+          echo "PVCs cleaned up"
 
       - name: Delete Namespace
         if: inputs.action == 'Destroy_Application'
@@ -714,7 +712,7 @@ jobs:
         run: |
           echo "Deleting namespace ${{ env.NAMESPACE }}..."
           kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
-          echo "✅ Namespace deleted - all Helm chart resources removed"
+          echo "Namespace deleted - all Helm chart resources removed"
 
       # ==========================================
       # VERIFICATION & SUMMARY
@@ -722,9 +720,7 @@ jobs:
       - name: Verify Deployment
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "=========================================="
           echo "Full Stack Deployment Status"
-          echo "=========================================="
           echo ""
           kubectl get all -n ${{ env.NAMESPACE }}
           echo ""
@@ -746,12 +742,9 @@ jobs:
           echo "web_url=$WEB_URL" >> $GITHUB_OUTPUT
           
           echo ""
-          echo "=========================================="
           echo "NodeJS Application URLs"
-          echo "=========================================="
           echo "Web:  http://$WEB_URL"
           echo "API:  http://$API_URL/api/status"
-          echo "=========================================="
 
       - name: Deployment Summary
         if: inputs.action == 'Deploy_Application'
@@ -764,9 +757,9 @@ jobs:
           echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Applications" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **MySQL** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **API** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Web** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
+          echo "- **MySQL** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- **API** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Web** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### 📊 Autoscaling (HPA)" >> $GITHUB_STEP_SUMMARY
           echo "- **Metrics Server:** Installed from official release (kube-system namespace)" >> $GITHUB_STEP_SUMMARY
@@ -784,7 +777,7 @@ jobs:
             echo "**Web Application:** [http://$WEB_URL](http://$WEB_URL)" >> $GITHUB_STEP_SUMMARY
             echo "**API Endpoint (Status):** [http://$API_URL/api/status](http://$API_URL/api/status)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "✅ Click the links above to access your applications from your browser!" >> $GITHUB_STEP_SUMMARY
+            echo "Click the links above to access your applications from your browser!" >> $GITHUB_STEP_SUMMARY
           else
             echo "#### ⏳ LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
             echo "AWS LoadBalancers are being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
@@ -828,7 +821,7 @@ jobs:
               --name ${{ inputs.cluster_name }} \
               --region ${{ inputs.region }} \
               --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
-            echo "✅ CIDRs restored"
+            echo "CIDRs restored"
           fi
 
       - name: NodeJS Application URLs
@@ -836,7 +829,6 @@ jobs:
         continue-on-error: true
         run: |
           echo ""
-          echo "=========================================="
           
           # Get LoadBalancer URLs
           API_URL=$(kubectl get svc api-service -n ${{ env.NAMESPACE }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
@@ -845,12 +837,11 @@ jobs:
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
             echo ""
             echo " NodeJs App WEB:"
-            echo "✅  http://$WEB_URL"
+            echo " http://$WEB_URL"
             echo ""
             echo " NodeJs App API:"
-            echo "✅  http://$API_URL/api/status"
+            echo " http://$API_URL/api/status"
             echo ""
-            echo "=========================================="
             echo ""
             
             # Also add to job summary for easy access
@@ -863,12 +854,11 @@ jobs:
             echo "| 🌐 Web | [http://$WEB_URL](http://$WEB_URL) |" >> $GITHUB_STEP_SUMMARY
             echo "| 🔌 API | [http://$API_URL/api/status](http://$API_URL/api/status) |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "⏳ LoadBalancers are still provisioning..."
+            echo " LoadBalancers are still provisioning..."
             echo ""
             echo "Run this command to check status:"
             echo "  kubectl get svc -n ${{ env.NAMESPACE }}"
             echo ""
-            echo "=========================================="
           fi
 
 
