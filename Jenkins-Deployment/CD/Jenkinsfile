@@ -150,11 +150,11 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                         echo "=========================================="
                         echo "Deployment Status"
                         echo "=========================================="
-                        kubectl get all -n ${params.NAMESPACE}
+                        kubectl get pods,svc,deployments,statefulsets,hpa -n ${params.NAMESPACE}
                         echo ""
-                        echo "Services:"
-                        kubectl get svc -n ${params.NAMESPACE}
-                        echo ""
+                        echo "=========================================="
+                        echo "LoadBalancer URLs:"
+                        kubectl get svc -n ${params.NAMESPACE} -o wide | grep LoadBalancer || true
                         echo "=========================================="
                         """
                     }
