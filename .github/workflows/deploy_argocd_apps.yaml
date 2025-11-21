@@ -154,8 +154,9 @@ jobs:
           # Convert comma-separated list to array
           IFS=',' read -ra FILE_ARRAY <<< "$FILES"
           
-          DEPLOYED_COUNT=0
-          FAILED_COUNT=0
+          # Track results
+          RESULTS_FILE="/tmp/deploy_results_$$.txt"
+          > "$RESULTS_FILE"
           
           # Function to deploy application
           deploy_app() {
@@ -176,12 +177,14 @@ jobs:
               echo "Found template: $TEMPLATE_FILE"
               echo "Replacing placeholders with envsubst..."
               
-              if envsubst < "$TEMPLATE_FILE" | kubectl apply -f -; then
+              if envsubst < "$TEMPLATE_FILE" | kubectl apply -f - 2>&1; then
                 echo "✓ $APP_FILE deployed successfully from template"
-                ((DEPLOYED_COUNT++))
+                echo "SUCCESS" >> "$RESULTS_FILE"
+                return 0
               else
                 echo "✗ Failed to deploy $APP_FILE from template"
-                ((FAILED_COUNT++))
+                echo "FAILED" >> "$RESULTS_FILE"
+                return 1
               fi
               
             elif [ -f "$REGULAR_FILE" ]; then
@@ -191,22 +194,26 @@ jobs:
               if grep -q '\${AWS_ACCOUNT_ID}\|\${AWS_REGION}' "$REGULAR_FILE"; then
                 echo "File contains placeholders, using envsubst..."
                 
-                if envsubst < "$REGULAR_FILE" | kubectl apply -f -; then
+                if envsubst < "$REGULAR_FILE" | kubectl apply -f - 2>&1; then
                   echo "✓ $APP_FILE deployed successfully with placeholder replacement"
-                  ((DEPLOYED_COUNT++))
+                  echo "SUCCESS" >> "$RESULTS_FILE"
+                  return 0
                 else
                   echo "✗ Failed to deploy $APP_FILE"
-                  ((FAILED_COUNT++))
+                  echo "FAILED" >> "$RESULTS_FILE"
+                  return 1
                 fi
               else
                 echo "No placeholders found, deploying directly..."
                 
-                if kubectl apply -f "$REGULAR_FILE"; then
+                if kubectl apply -f "$REGULAR_FILE" 2>&1; then
                   echo "✓ $APP_FILE deployed successfully"
-                  ((DEPLOYED_COUNT++))
+                  echo "SUCCESS" >> "$RESULTS_FILE"
+                  return 0
                 else
                   echo "✗ Failed to deploy $APP_FILE"
-                  ((FAILED_COUNT++))
+                  echo "FAILED" >> "$RESULTS_FILE"
+                  return 1
                 fi
               fi
               
@@ -214,14 +221,19 @@ jobs:
               echo "✗ Error: Neither $TEMPLATE_FILE nor $REGULAR_FILE found"
               echo "Available files in ArgoCD/:"
               ls -la ArgoCD/ | grep -E '\.yaml$|\.yaml\.template$' || echo "No YAML files found"
-              ((FAILED_COUNT++))
+              echo "FAILED" >> "$RESULTS_FILE"
+              return 1
             fi
           }
           
           # Deploy each file
           for APP_FILE in "${FILE_ARRAY[@]}"; do
-            deploy_app "$APP_FILE"
+            deploy_app "$APP_FILE" || true
           done
+          
+          # Count results
+          DEPLOYED_COUNT=$(grep -c "SUCCESS" "$RESULTS_FILE" 2>/dev/null || echo "0")
+          FAILED_COUNT=$(grep -c "FAILED" "$RESULTS_FILE" 2>/dev/null || echo "0")
           
           echo ""
           echo "=========================================="
@@ -231,12 +243,15 @@ jobs:
           echo "Failed: $FAILED_COUNT"
           echo ""
           
-          if [ $FAILED_COUNT -gt 0 ]; then
-            echo "Warning: Some deployments failed"
+          # Cleanup
+          rm -f "$RESULTS_FILE"
+          
+          if [ "$FAILED_COUNT" -gt 0 ]; then
+            echo "⚠️  Warning: Some deployments failed"
             exit 1
           fi
           
-          echo "All applications deployed successfully!"
+          echo "✅ All applications deployed successfully!"
 
       - name: Delete Applications
         if: steps.parse_input.outputs.action == 'delete'
