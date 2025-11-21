@@ -92,7 +92,6 @@ If your workflows in a **public repo** need to use a **private repo**, configure
 ---
 
 
-
 ## 3.  **Configure GitHub Secrets**
 
 Go to your repo(with project) **Settings → Secrets and variables → Actions** and add:
@@ -102,8 +101,6 @@ Go to your repo(with project) **Settings → Secrets and variables → Actions**
 - `AWS_SECRET_ACCESS_KEY` - From IAM user creation 
 - `DOCKERHUB_USERNAME` - Your Docker Hub account 
 - `DOCKERHUB_TOKEN` - Docker Hub → Account Settings → Security 
-
-
 
 
 ## 4. (optional) Deploy Bastion VM on AWS  - Install the following tools before deploying the application:
@@ -162,9 +159,6 @@ argocd repo add https://github.com/K8-Team/project-nodejs-app.git \
 argocd repo list
 ```
 
-
-
-
 ## Deploy NodeJS Applications with ArgoCD (GitOps):
 
 ```bash
@@ -180,9 +174,6 @@ kubectl apply -f ArgoCD/nodejs-app-stack.yaml
 argocd app list
 argocd app get api
 ```
-
-
-
 
 
 
@@ -215,12 +206,7 @@ echo
 
 
 
-
-
-
-
-
-## Deploy NodeJS Applications with Helm (Manual):
+## 8. Deploy NodeJS Applications with Helm (Manual):
 
 ```bash
 # Create namespace
