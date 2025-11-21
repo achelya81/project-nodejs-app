@@ -3,8 +3,6 @@
 
 
 ## Notes
-- When you deploy cluster - you pay for 1 hour usage, regardless on how many minutes cluster was running.
-- Delete 'echos' from workflows
 - If run SQL server on VM you nedd to: 
 install mysqlserver - sudo apt install mysql-server -y
 sudo vi /etc/mysql/mysql.conf.d/mysqld.conf 
