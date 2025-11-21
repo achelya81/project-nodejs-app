@@ -1,0 +1,264 @@
+name: Deploy ArgoCD Applications
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      cluster_name:
+        description: "EKS cluster name"
+        required: true
+        type: string
+        default: "my-eks-cluster"
+      deploy_option:
+        description: "Deployment option"
+        required: true
+        type: choice
+        options:
+          - Deploy_All
+          - Deploy_API_Only
+          - Deploy_Web_Only
+          - Deploy_MySQL_Only
+          - Delete_All
+        default: Deploy_All
+
+jobs:
+  deploy-apps:
+    name: Deploy ArgoCD Applications
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-ArgoCDApps-${{ github.run_id }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "AWS Account: $ACCOUNT_ID"
+
+      - name: Get Runner IP and Setup Access
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json | jq -c .)
+          echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
+          
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
+          aws eks update-cluster-config \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
+          aws eks wait cluster-active \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }}
+
+      - name: Create EKS Access Entry
+        continue-on-error: true
+        run: |
+          ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
+          aws eks create-access-entry \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --type STANDARD \
+            --region ${{ inputs.region }} 2>/dev/null || echo "Access entry exists"
+          aws eks associate-access-policy \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+            --access-scope type=cluster \
+            --region ${{ inputs.region }} 2>/dev/null || true
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "kubectl configured"
+
+      - name: Verify ArgoCD is Running
+        run: |
+          if ! kubectl get namespace argocd 2>/dev/null; then
+            echo "Error: ArgoCD namespace not found"
+            echo "Please deploy ArgoCD first using deploy_argocd.yaml workflow"
+            exit 1
+          fi
+          
+          echo "ArgoCD namespace exists"
+          kubectl get pods -n argocd
+
+      - name: Deploy Applications with Dynamic Values
+        if: contains(inputs.deploy_option, 'Deploy')
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.account.outputs.account_id }}
+          AWS_REGION: ${{ inputs.region }}
+        run: |
+          echo "=========================================="
+          echo "Deploying ArgoCD Applications"
+          echo "=========================================="
+          echo ""
+          echo "AWS Account ID: $AWS_ACCOUNT_ID"
+          echo "AWS Region: $AWS_REGION"
+          echo "ECR Registry: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          echo ""
+          
+          # Function to deploy application
+          deploy_app() {
+            local APP_NAME=$1
+            local TEMPLATE_FILE=$2
+            
+            echo "Deploying $APP_NAME..."
+            
+            if [ -f "$TEMPLATE_FILE" ]; then
+              # Use template with envsubst
+              envsubst < "$TEMPLATE_FILE" | kubectl apply -f -
+              echo "✓ $APP_NAME deployed from template"
+            else
+              # Use regular file
+              kubectl apply -f "ArgoCD/${APP_NAME}_app.yaml"
+              echo "✓ $APP_NAME deployed"
+            fi
+          }
+          
+          # Deploy based on option
+          case "${{ inputs.deploy_option }}" in
+            "Deploy_All")
+              deploy_app "mysql" ""
+              deploy_app "api" "ArgoCD/api_app.yaml.template"
+              deploy_app "web" "ArgoCD/web_app.yaml.template"
+              ;;
+            "Deploy_API_Only")
+              deploy_app "api" "ArgoCD/api_app.yaml.template"
+              ;;
+            "Deploy_Web_Only")
+              deploy_app "web" "ArgoCD/web_app.yaml.template"
+              ;;
+            "Deploy_MySQL_Only")
+              deploy_app "mysql" ""
+              ;;
+          esac
+          
+          echo ""
+          echo "Applications deployed successfully!"
+
+      - name: Delete Applications
+        if: inputs.deploy_option == 'Delete_All'
+        run: |
+          echo "Deleting ArgoCD applications..."
+          kubectl delete application api web mysql -n argocd --ignore-not-found=true
+          echo "Applications deleted"
+
+      - name: Wait for Applications to Sync
+        if: contains(inputs.deploy_option, 'Deploy')
+        run: |
+          echo "Waiting for applications to sync..."
+          sleep 10
+          
+          echo ""
+          echo "Application Status:"
+          kubectl get applications -n argocd
+          
+          echo ""
+          echo "Checking sync status..."
+          for app in api web mysql; do
+            if kubectl get application $app -n argocd 2>/dev/null; then
+              STATUS=$(kubectl get application $app -n argocd -o jsonpath='{.status.sync.status}' 2>/dev/null || echo "Unknown")
+              HEALTH=$(kubectl get application $app -n argocd -o jsonpath='{.status.health.status}' 2>/dev/null || echo "Unknown")
+              echo "  $app: Sync=$STATUS, Health=$HEALTH"
+            fi
+          done
+
+      - name: Deployment Summary
+        if: contains(inputs.deploy_option, 'Deploy')
+        run: |
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          AWS_REGION="${{ inputs.region }}"
+          
+          echo "### ArgoCD Applications Deployed!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "**AWS Account ID:** \`$AWS_ACCOUNT_ID\`" >> $GITHUB_STEP_SUMMARY
+          echo "**AWS Region:** \`$AWS_REGION\`" >> $GITHUB_STEP_SUMMARY
+          echo "**ECR Registry:** \`${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Applications Deployed" >> $GITHUB_STEP_SUMMARY
+          
+          case "${{ inputs.deploy_option }}" in
+            "Deploy_All")
+              echo "- ✅ MySQL" >> $GITHUB_STEP_SUMMARY
+              echo "- ✅ API" >> $GITHUB_STEP_SUMMARY
+              echo "- ✅ Web" >> $GITHUB_STEP_SUMMARY
+              ;;
+            "Deploy_API_Only")
+              echo "- ✅ API" >> $GITHUB_STEP_SUMMARY
+              ;;
+            "Deploy_Web_Only")
+              echo "- ✅ Web" >> $GITHUB_STEP_SUMMARY
+              ;;
+            "Deploy_MySQL_Only")
+              echo "- ✅ MySQL" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Image Repositories" >> $GITHUB_STEP_SUMMARY
+          echo "- **API:** \`${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/nodejs-nyan-app/api:latest\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Web:** \`${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/nodejs-nyan-app/web:latest\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **MySQL:** \`mysql:8.0\` (public image)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Next Steps" >> $GITHUB_STEP_SUMMARY
+          echo "1. Check application status in ArgoCD UI" >> $GITHUB_STEP_SUMMARY
+          echo "2. Verify pods are running: \`kubectl get pods -n nodejs\`" >> $GITHUB_STEP_SUMMARY
+          echo "3. Check services: \`kubectl get svc -n nodejs\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Useful Commands" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "# View application status" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get applications -n argocd" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# Check pods" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl get pods -n nodejs" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# Manually sync application" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl patch application api -n argocd --type merge -p '{\"operation\":{\"initiatedBy\":{\"username\":\"admin\"},\"sync\":{}}}'" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore Original CIDRs
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f /tmp/original_cidrs.json ]; then
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            aws eks update-cluster-config \
+              --name ${{ inputs.cluster_name }} \
+              --region ${{ inputs.region }} \
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
+            echo "CIDRs restored"
+          fi

@@ -127,20 +127,59 @@ Go to your repo(with project) **Settings → Secrets and variables → Actions**
 
 
 ## 6. Deploy/Access ArgoCD 
-- Run workflow **deploy_argocd.yaml** or deploy it manually from Bastion VM:
+- Run workflow **deploy_argocd.yaml** to deploy ArgoCD with LoadBalancer
+
+### Access ArgoCD UI:
 
 ```bash
-# Port-forward to ArgoCD
-kubectl port-forward -n argocd svc/argocd-server 8080:443
+# Get LoadBalancer URL
+kubectl get svc argocd-server -n argocd
 
-# Open browser: https://localhost:8080
-# Username: admin
-# Get the current admin password hash
+# Get admin password
 kubectl get secret argocd-secret -n argocd -o jsonpath="{.data.admin\.password}" | base64 --decode
 echo ""
-# Password: (from workflow output)
+
+# Access via browser: http://<LOADBALANCER-URL>
+# Username: admin
+# Password: (from command above)
 ```
 
+### Configure Repository Access (For Private Repos):
+
+If your repository is private, ArgoCD needs credentials:
+
+```bash
+# Create GitHub Personal Access Token at: https://github.com/settings/tokens
+# Select scope: 'repo' (Full control of private repositories)
+
+# Add repository to ArgoCD
+argocd repo add https://github.com/K8-Team/project-nodejs-app.git \
+    --username YOUR_GITHUB_USERNAME \
+    --password YOUR_GITHUB_TOKEN \
+    --insecure-skip-server-verification
+
+# Verify
+argocd repo list
+```
+
+
+
+
+## Deploy NodeJS Applications with ArgoCD (GitOps):
+
+```bash
+# Apply ArgoCD applications (after configuring repository access)
+kubectl apply -f ArgoCD/mysql_app.yaml
+kubectl apply -f ArgoCD/api_app.yaml
+kubectl apply -f ArgoCD/web_app.yaml
+
+# OR use App of Apps pattern (deploys all three)
+kubectl apply -f ArgoCD/nodejs-app-stack.yaml
+
+# Check status
+argocd app list
+argocd app get api
+```
 
 
 
@@ -178,7 +217,10 @@ echo
 
 
 
-## Deploy NodeJS Applications with Helm:
+
+
+
+## Deploy NodeJS Applications with Helm (Manual):
 
 ```bash
 # Create namespace
