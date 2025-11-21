@@ -190,7 +190,6 @@ jobs:
             echo "ArgoCD already installed, upgrading..."
             helm upgrade ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
-              --set configs.secret.argocdServerAdminPassword="${{ steps.password.outputs.hashed_password }}" \
               --set server.service.type=ClusterIP \
               --set server.resources.requests.memory=256Mi \
               --set server.resources.requests.cpu=100m \
@@ -218,7 +217,6 @@ jobs:
             helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
               --create-namespace \
-              --set configs.secret.argocdServerAdminPassword="${{ steps.password.outputs.hashed_password }}" \
               --set server.service.type=ClusterIP \
               --set server.resources.requests.memory=256Mi \
               --set server.resources.requests.cpu=100m \
@@ -249,6 +247,61 @@ jobs:
           echo ""
           echo "Checking ArgoCD resources..."
           kubectl get all -n ${{ env.NAMESPACE }}
+
+      - name: Set ArgoCD Admin Password
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Setting ArgoCD admin password in secret..."
+          
+          # Wait for argocd-secret to be created by Helm
+          echo "Waiting for argocd-secret to exist..."
+          for i in {1..30}; do
+            if kubectl get secret argocd-secret -n ${{ env.NAMESPACE }} 2>/dev/null; then
+              echo "Secret found"
+              break
+            fi
+            echo "Waiting... ($i/30)"
+            sleep 2
+          done
+          
+          # Get the bcrypt hash
+          HASHED_PASSWORD="${{ steps.password.outputs.hashed_password }}"
+          
+          # Verify hash format
+          echo "Verifying hash format..."
+          if [[ ! $HASHED_PASSWORD =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
+            echo "ERROR: Invalid bcrypt hash!"
+            echo "Hash: $HASHED_PASSWORD"
+            exit 1
+          fi
+          echo "Hash format is valid: ${HASHED_PASSWORD:0:10}..."
+          
+          # Update the secret with proper base64 encoding
+          echo "Updating argocd-secret with admin password..."
+          kubectl patch secret argocd-secret -n ${{ env.NAMESPACE }} \
+            -p "{\"data\":{\"admin.password\":\"$(echo -n "$HASHED_PASSWORD" | base64 -w0)\"}}"
+          
+          # Verify the update
+          echo ""
+          echo "Verifying password hash in secret..."
+          STORED_HASH=$(kubectl get secret argocd-secret -n ${{ env.NAMESPACE }} -o jsonpath="{.data.admin\.password}" | base64 --decode)
+          
+          if [[ $STORED_HASH =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
+            echo "Password hash verified successfully: ${STORED_HASH:0:10}..."
+          else
+            echo "ERROR: Password hash verification failed!"
+            echo "Stored hash: $STORED_HASH"
+            exit 1
+          fi
+          
+          echo "Admin password set successfully"
+
+      - name: Restart ArgoCD Server
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Restarting ArgoCD server to apply password..."
+          kubectl rollout restart deployment/${{ env.RELEASE_NAME }}-server -n ${{ env.NAMESPACE }}
+          echo "Server restart initiated"
 
       - name: Wait for ArgoCD Server
         if: inputs.action == 'Deploy_ArgoCD'
