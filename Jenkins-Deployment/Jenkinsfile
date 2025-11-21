@@ -65,7 +65,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                     branches: [[name: '*/main']],
                     userRemoteConfigs: [[
                         url: 'https://github.com/K8-Team/project-nodejs-app.git',
-                        credentialsId: 'github-token'  // Add GitHub Personal Access Token in Jenkins
+                        credentialsId: 'github-token' 
                     ]]
                 ])
             }
@@ -86,18 +86,14 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                 stage("Deploy MySQL") {
                     container("helm") {
                         sh """
-                        cd Kubernetes-Helm/mysql
-                        
-                        # Remove StorageClass template (we use existing eks-ebs-storageclass)
-                        rm -f templates/storageclass.yaml
-                        
+                        cd Kubernetes-Helm/mysql                        
+                        rm -f templates/storageclass.yaml                        
                         helm upgrade --install mysql . \\
                             --namespace ${NAMESPACE} \\
                             --create-namespace \\
                             --set persistence.storageClass=eks-ebs-storageclass \\
                             --wait \\
                             --timeout 5m
-                        echo "MySQL deployed"
                         """
                     }
                 }
@@ -105,9 +101,7 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                 stage("Deploy API") {
                     container("helm") {
                         sh """
-                        cd Kubernetes-Helm/api
-                        
-                        # Deploy API with ECR image
+                        cd Kubernetes-Helm/api                       
                         helm upgrade --install api . \\
                             --namespace ${NAMESPACE} \\
                             --set deployment.image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com/nodejs-nyan-app/api \\
@@ -134,13 +128,6 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                     }
                 }
                 
-                stage("Verify Deployment") {
-                    container("kubectl") {
-                        sh """
-                        kubectl get pods,svc,deployments,statefulsets,hpa -n ${NAMESPACE}
-                        """
-                    }
-                }
                 
                 stage("Get LoadBalancer URLs") {
                     container("kubectl") {
@@ -160,12 +147,10 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                             
                             if (apiUrl != 'pending' && webUrl != 'pending') {
                                 echo """
-            * * * *  Application Access URLs  * * * *
+            * * * *   Application Access URLs   * * * *
    Web: http://${webUrl}
    API: http://${apiUrl}/api/status
-
-"""
-                               
+"""                              
 
                             } else {
                                 echo " LoadBalancers are still provisioning..."
