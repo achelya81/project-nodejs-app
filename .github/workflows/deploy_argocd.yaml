@@ -201,7 +201,7 @@ jobs:
             echo "ArgoCD already installed, upgrading..."
             helm upgrade ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
-              --set server.service.type=ClusterIP \
+              --set server.service.type=LoadBalancer \
               --set server.resources.requests.memory=256Mi \
               --set server.resources.requests.cpu=100m \
               --set server.resources.limits.memory=512Mi \
@@ -228,7 +228,7 @@ jobs:
             helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
               --create-namespace \
-              --set server.service.type=ClusterIP \
+              --set server.service.type=LoadBalancer \
               --set server.resources.requests.memory=256Mi \
               --set server.resources.requests.cpu=100m \
               --set server.resources.limits.memory=512Mi \
@@ -984,9 +984,36 @@ jobs:
           echo "Pods:"
           kubectl get pods -n ${{ env.NAMESPACE }} -o wide
 
+      - name: Get LoadBalancer URL
+        if: inputs.action == 'Deploy_ArgoCD'
+        id: argocd_url
+        run: |
+          echo "Waiting for LoadBalancer to be provisioned..."
+          sleep 30
+          
+          for i in {1..20}; do
+            ARGOCD_URL=$(kubectl get svc argocd-server -n argocd -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "pending")
+            
+            if [ "$ARGOCD_URL" != "pending" ] && [ -n "$ARGOCD_URL" ]; then
+              echo "argocd_url=$ARGOCD_URL" >> $GITHUB_OUTPUT
+              echo "LoadBalancer URL: $ARGOCD_URL"
+              break
+            fi
+            
+            echo "Attempt $i/20: LoadBalancer still provisioning..."
+            sleep 10
+          done
+          
+          if [ "$ARGOCD_URL" = "pending" ] || [ -z "$ARGOCD_URL" ]; then
+            echo "argocd_url=pending" >> $GITHUB_OUTPUT
+            echo "LoadBalancer is still being provisioned (this can take 2-3 minutes)"
+          fi
+
       - name: ArgoCD Access Instructions
         if: inputs.action == 'Deploy_ArgoCD'
         run: |
+          ARGOCD_URL="${{ steps.argocd_url.outputs.argocd_url }}"
+          
           echo ""
           echo "=========================================="
           echo "ArgoCD Access Instructions"
@@ -999,15 +1026,25 @@ jobs:
           echo "Username: admin"
           echo "Password: (use command above to retrieve)"
           echo ""
-          echo "## Open port-forward:"
-          echo "kubectl port-forward -n argocd svc/argocd-server 8080:443"
-          echo ""
-          echo "## Access ArgoCD UI in browser:"
-          echo "https://localhost:8080"
-          echo ""
-          echo "## Login with ArgoCD CLI:"
-          echo "PASSWORD=\$(kubectl get secret argocd-secret -n argocd -o jsonpath='{.data.admin\.password}' | base64 --decode)"
-          echo "argocd login localhost:8080 --username admin --password \"\$PASSWORD\" --insecure"
+          
+          if [ "$ARGOCD_URL" != "pending" ] && [ -n "$ARGOCD_URL" ]; then
+            echo "## Access ArgoCD UI via LoadBalancer:"
+            echo "http://$ARGOCD_URL"
+            echo "https://$ARGOCD_URL"
+            echo ""
+            echo "## Login with ArgoCD CLI:"
+            echo "PASSWORD=\$(kubectl get secret argocd-secret -n argocd -o jsonpath='{.data.admin\.password}' | base64 --decode)"
+            echo "argocd login $ARGOCD_URL --username admin --password \"\$PASSWORD\" --insecure"
+          else
+            echo "## LoadBalancer is being provisioned..."
+            echo "Run this command to get the URL:"
+            echo "kubectl get svc argocd-server -n argocd"
+            echo ""
+            echo "## Or use port-forward (alternative):"
+            echo "kubectl port-forward -n argocd svc/argocd-server 8080:443"
+            echo "Then access: https://localhost:8080"
+          fi
+          
           echo ""
           echo "## List applications:"
           echo "argocd app list"
@@ -1018,6 +1055,7 @@ jobs:
         if: inputs.action == 'Deploy_ArgoCD'
         run: |
           AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          ARGOCD_URL="${{ steps.argocd_url.outputs.argocd_url }}"
           
           echo "### ArgoCD Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -1025,10 +1063,10 @@ jobs:
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Service Type:** \`ClusterIP\` (No LoadBalancer costs!)" >> $GITHUB_STEP_SUMMARY
+          echo "**Service Type:** \`LoadBalancer\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Components Deployed" >> $GITHUB_STEP_SUMMARY
-          echo "- **ArgoCD Server** (Deployment)" >> $GITHUB_STEP_SUMMARY
+          echo "- **ArgoCD Server** (Deployment with LoadBalancer)" >> $GITHUB_STEP_SUMMARY
           echo "- **Application Controller** (StatefulSet) with IRSA" >> $GITHUB_STEP_SUMMARY
           echo "- **Repo Server** (Deployment) with IRSA" >> $GITHUB_STEP_SUMMARY
           echo "- **Dex Server** (Deployment)" >> $GITHUB_STEP_SUMMARY
@@ -1050,8 +1088,28 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "---" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "## Access Instructions" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "$ARGOCD_URL" != "pending" ] && [ -n "$ARGOCD_URL" ]; then
+            echo "## Access ArgoCD UI" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "### LoadBalancer URL:" >> $GITHUB_STEP_SUMMARY
+            echo "- **HTTP:** [http://$ARGOCD_URL](http://$ARGOCD_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "- **HTTPS:** [https://$ARGOCD_URL](https://$ARGOCD_URL)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "> **Note:** Accept the self-signed certificate warning in your browser for HTTPS" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "## LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "AWS LoadBalancer is being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Run this command to get the URL:" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+            echo "kubectl get svc argocd-server -n argocd" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
           echo "### Get Admin Password:" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo "kubectl get secret argocd-secret -n argocd -o jsonpath='{.data.admin\.password}' | base64 --decode" >> $GITHUB_STEP_SUMMARY
@@ -1061,16 +1119,6 @@ jobs:
           echo "- **Username:** \`admin\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Password:** (use command above to retrieve)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Open port-forward:" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
-          echo "kubectl port-forward -n argocd svc/argocd-server 8080:443" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Access ArgoCD UI in browser:" >> $GITHUB_STEP_SUMMARY
-          echo "[https://localhost:8080](https://localhost:8080)" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "> **Note:** Accept the self-signed certificate warning in your browser" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
           echo "### ArgoCD CLI Commands:" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo "# Install ArgoCD CLI (if not already installed)" >> $GITHUB_STEP_SUMMARY
@@ -1078,9 +1126,18 @@ jobs:
           echo "chmod +x argocd" >> $GITHUB_STEP_SUMMARY
           echo "sudo mv argocd /usr/local/bin/" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "# Get password and login to ArgoCD" >> $GITHUB_STEP_SUMMARY
-          echo "PASSWORD=\$(kubectl get secret argocd-secret -n argocd -o jsonpath='{.data.admin\.password}' | base64 --decode)" >> $GITHUB_STEP_SUMMARY
-          echo "argocd login localhost:8080 --username admin --password \"\$PASSWORD\" --insecure" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "$ARGOCD_URL" != "pending" ] && [ -n "$ARGOCD_URL" ]; then
+            echo "# Get password and login to ArgoCD" >> $GITHUB_STEP_SUMMARY
+            echo "PASSWORD=\$(kubectl get secret argocd-secret -n argocd -o jsonpath='{.data.admin\.password}' | base64 --decode)" >> $GITHUB_STEP_SUMMARY
+            echo "argocd login $ARGOCD_URL --username admin --password \"\$PASSWORD\" --insecure" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "# Get password and login to ArgoCD (once LoadBalancer is ready)" >> $GITHUB_STEP_SUMMARY
+            echo "ARGOCD_URL=\$(kubectl get svc argocd-server -n argocd -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')" >> $GITHUB_STEP_SUMMARY
+            echo "PASSWORD=\$(kubectl get secret argocd-secret -n argocd -o jsonpath='{.data.admin\.password}' | base64 --decode)" >> $GITHUB_STEP_SUMMARY
+            echo "argocd login \$ARGOCD_URL --username admin --password \"\$PASSWORD\" --insecure" >> $GITHUB_STEP_SUMMARY
+          fi
+          
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "# List applications" >> $GITHUB_STEP_SUMMARY
           echo "argocd app list" >> $GITHUB_STEP_SUMMARY
