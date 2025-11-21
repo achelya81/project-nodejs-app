@@ -1,6 +1,5 @@
 name: Deploy ArgoCD with Helm
 
-
 on:
   workflow_dispatch:
     inputs:
