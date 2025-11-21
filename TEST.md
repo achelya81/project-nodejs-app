@@ -55,3 +55,67 @@ ID: github-token (must match exactly!)
 Description: GitHub Personal Access Token
 Click Create
 
+
+
+
+## Workflow scheme diagram
+```sh
+┌─────────────────────────────────────────────────────────────┐
+│                    WORKFLOW TRIGGER                         │
+│              (Manual: workflow_dispatch)                    │
+└────────────────────────┬────────────────────────────────────┘
+                         │
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│                   PRE-BUILD TESTS                           │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐     │
+│  │   Lint   │  │   Unit   │  │Integration│ │ Security │     │
+│  │   Test   │  │  Tests   │  │  Tests    │ │   Scan   │     │
+│  └──────────┘  └──────────┘  └──────────┘  └──────────┘     │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐                   │
+│  │Dockerfile│  │Dependency│  │ License  │                   │
+│  │   Lint   │  │  Check   │  │  Check   │                   │
+│  └──────────┘  └──────────┘  └──────────┘                   │
+└────────────────────────┬────────────────────────────────────┘
+                         │ (continue-on-error: true)
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│                    BUILD IMAGE                              │
+│  1. Get latest version from Docker Hub                      │
+│  2. Bump version (major/minor/patch)                        │
+│  3. Build Docker image                                      │
+│  4. Save image as artifact                                  │
+└────────────────────────┬────────────────────────────────────┘
+                         │
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│                  POST-BUILD TESTS                           │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐     │
+│  │Vulnerabi-│  │  Health  │  │ Startup  │  │   Size   │     │
+│  │   lity   │  │   Test   │  │   Test   │  │   Test   │     │
+│  └──────────┘  └──────────┘  └──────────┘  └──────────┘     │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐     │
+│  │  Ports   │  │Env Vars  │  │ Security │  │ Shutdown │     │
+│  │   Test   │  │   Test   │  │   Test   │  │   Test   │     │
+│  └──────────┘  └──────────┘  └──────────┘  └──────────┘     │
+│  ┌──────────┐                                               │
+│  │  Layers  │                                               │
+│  │ Analysis │                                               │
+│  └──────────┘                                               │
+└────────────────────────┬────────────────────────────────────┘
+                         │(if tests pass OR push_on_test_failure=yes)
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│                   PUSH TO DOCKER HUB                        │
+│  1. Login to Docker Hub                                     │
+│  2. Tag image (version + latest)                            │
+│  3. Push images                                             │
+│  4. Cleanup old images (keep last 5)                        │
+└────────────────────────┬────────────────────────────────────┘
+                         │
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│                  CLEANUP ARTIFACTS                          │
+│  Delete temporary Docker image artifact from GitHub         │
+└─────────────────────────────────────────────────────────────┘
+```
