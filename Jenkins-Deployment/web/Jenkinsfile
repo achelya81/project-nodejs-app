@@ -48,6 +48,7 @@ properties([
 ])
 
 
+
 podTemplate(cloud: 'kubernetes', label: 'kaniko', yaml: template) {
     node("kaniko") {
         container("kaniko"){
