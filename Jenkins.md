@@ -13,3 +13,4 @@
 - **Inspecting Docker Image** - Validates the Docker image metadata and checks the image size
 - **Starting Container from Image** - Tests that a container can be started from the image and runs without crashing
 
+
