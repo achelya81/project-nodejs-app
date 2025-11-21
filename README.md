@@ -6,14 +6,14 @@ This project demonstrates a complete cloud-native deployment of a Node.js Nyan C
 
 ## Main Project Components
 
-### 1. **Application Services** (`Kubernetes-Helm/`)
+### 1. **Application Services** 
 Three-tier microservices architecture deployed via Helm charts:
 - **MySQL** - StatefulSet with EBS persistent storage (1Gi gp3), ClusterIP service on port 3306
 - **API** - Node.js backend Deployment with HPA (1-5 replicas, 50% CPU/80% memory targets), connects to MySQL
 - **Web** - Node.js frontend Deployment with HPA (1-5 replicas), communicates with API service
 - All services run in `nodejs` namespace with resource limits (64-128Mi memory, 100-250m CPU)
 
-### 2. **Infrastructure as Code** (`Terraform/`)
+### 2. **Infrastructure as Code** 
 Terraform modules for AWS EKS infrastructure:
 - **cluster** - EKS 1.28+ with managed node groups, VPC, security groups, OIDC provider, IAM roles
 - **backend-bucket** - S3 bucket for Terraform state with versioning and AES256 encryption
@@ -21,7 +21,7 @@ Terraform modules for AWS EKS infrastructure:
 - **modules/iam-roles** - EKS cluster role, node role, EBS CSI driver role, ALB controller role
 - **modules/helm** - Reusable Helm deployment module for application charts
 
-### 3. **CI/CD Pipelines** (`.github/workflows/`)
+### 3. **CI/CD Pipelines** 
 GitHub Actions workflows with OIDC authentication:
 - **setup_github_oidc.yaml** - Configure GitHub OIDC provider and create Role-GitHubActionsTerraformEKSInfra for workflow authentication
 - **create_buckets.yaml** - Create S3 bucket for Terraform state storage with versioning and encryption
@@ -30,14 +30,14 @@ GitHub Actions workflows with OIDC authentication:
 - **deploy_argocd.yaml** - Deploy ArgoCD with Helm including IRSA roles for ECR access and automated password configuration
 - **deploy_jenkins.yaml** - Deploy Jenkins with Helm including persistent storage, RBAC, and Kaniko IRSA for ECR builds
 
-### 4. **GitOps with ArgoCD** (`ArgoCD/`)
+### 4. **GitOps with ArgoCD** 
 Declarative application deployment with automated sync:
 - **api_app.yaml / web_app.yaml / mysql_app.yaml** - ArgoCD Application manifests with Helm values and sync policies
 - **nodejs-app-stack.yaml** - App of Apps pattern managing all three services
 - IRSA roles: Role-ArgoCD-Deployment (ECR/EKS/S3), Role-ArgoCD-RepoServer (ECR read), Role-ArgoCD-ImageUpdater (ECR monitoring)
 - Auto-sync, self-heal, and prune enabled for continuous deployment
 
-### 5. **Jenkins CI/CD** (`Jenkins-Deployment/`)
+### 5. **Jenkins CI/CD** 
 Alternative CI/CD platform with Kaniko builds:
 - **Jenkinsfile** - Multi-stage pipeline: checkout → Kaniko build → ECR push → kubectl deploy → test
 - Deployed via Helm chart with 5Gi persistent storage (jenkins-storageclass)
@@ -210,31 +210,19 @@ helm install web ./Kubernetes-Helm/web \
 
 
 
-
-## IAM Roles and Kubernetes Roles
+## Required IAM Roles and Kubernetes Roles:
 
 ### AWS IAM Roles
-
-**Role-GitHubActionsTerraformEKSInfra** - Allows GitHub Actions workflows to authenticate with AWS and manage EKS infrastructure.
-
-**Role-cluster-role-{cluster_name}** - Provides permissions for the EKS control plane to manage AWS resources.
-
-**Role-node-group-role-{cluster_name}** - Grants EC2 instances in EKS node groups permissions to join the cluster.
-
-**Role-aws-load-balancer-controller-{cluster_name}** - Enables the AWS Load Balancer Controller to create and manage load balancers.
-
-**Role-CSIdriverECRtoEBS** - Allows the EBS CSI driver to create and manage EBS volumes for persistent storage.
-
-**Role-JenkinsKanikopushECR** - Grants Jenkins Kaniko pods permission to build and push Docker images to ECR.
-
-**Role-ArgoCD-Deployment** - Provides ArgoCD Application Controller with access to ECR, EKS, Secrets Manager, and S3.
-
-**Role-ArgoCD-RepoServer** - Allows ArgoCD Repo Server to pull images from ECR and access Helm charts.
-
-**Role-ArgoCD-ImageUpdater** - Enables ArgoCD Image Updater to monitor ECR for new image tags.
+- **Role-GitHubActionsTerraformEKSInfra** - Allows GitHub Actions workflows to authenticate with AWS and manage EKS infrastructure.
+- **Role-cluster-role-{cluster_name}** - Provides permissions for the EKS control plane to manage AWS resources.
+- **Role-node-group-role-{cluster_name}** - Grants EC2 instances in EKS node groups permissions to join the cluster.
+- **Role-aws-load-balancer-controller-{cluster_name}** - Enables the AWS Load Balancer Controller to create and manage load balancers.
+- **Role-CSIdriverECRtoEBS** - Allows the EBS CSI driver to create and manage EBS volumes for persistent storage.
+- **Role-JenkinsKanikopushECR** - Grants Jenkins Kaniko pods permission to build and push Docker images to ECR.
+- **Role-ArgoCD-Deployment** - Provides ArgoCD Application Controller with access to ECR, EKS, Secrets Manager, and S3.
+- **Role-ArgoCD-RepoServer** - Allows ArgoCD Repo Server to pull images from ECR and access Helm charts.
+- **Role-ArgoCD-ImageUpdater** - Enables ArgoCD Image Updater to monitor ECR for new image tags.
 
 ### Kubernetes RBAC Roles
-
-**jenkins-cd-role** - Grants Jenkins service account cluster-wide permissions to deploy applications.
-
-**argocd-manager-role** - Provides ArgoCD service account with full cluster access to manage resources.
+- **jenkins-cd-role** - Grants Jenkins service account cluster-wide permissions to deploy applications.
+- **argocd-manager-role** - Provides ArgoCD service account with full cluster access to manage resources.
