@@ -131,6 +131,13 @@ jobs:
           kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || true
           echo "Namespace ready"
 
+      - name: Install htpasswd
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apache2-utils
+          echo "htpasswd installed"
+
       - name: Generate ArgoCD Admin Password
         if: inputs.action == 'Deploy_ArgoCD'
         id: password
@@ -147,9 +154,16 @@ jobs:
           # Hash the password for ArgoCD (bcrypt)
           HASHED_PASSWORD=$(htpasswd -nbBC 10 "" "$ADMIN_PASSWORD" | tr -d ':\n' | sed 's/$2y/$2a/')
           
+          # Verify hash format
+          if [[ ! $HASHED_PASSWORD =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
+            echo "ERROR: Invalid bcrypt hash generated!"
+            echo "Hash: $HASHED_PASSWORD"
+            exit 1
+          fi
+          
           echo "admin_password=$ADMIN_PASSWORD" >> $GITHUB_OUTPUT
           echo "hashed_password=$HASHED_PASSWORD" >> $GITHUB_OUTPUT
-          echo "Password prepared"
+          echo "Password prepared and verified"
 
       - name: Check Cluster Capacity
         if: inputs.action == 'Deploy_ArgoCD'
