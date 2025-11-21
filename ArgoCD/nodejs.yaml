@@ -1,22 +1,18 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: elastic
+  name: flask
   namespace: argocd
 spec:
   project: default
   source:
-    repoURL: https://helm.elastic.co
-    chart: elasticsearch
-    targetRevision: 8.5.1
+    repoURL: https://github.com/kaizenacademy/flask-app-deploy.git
+    targetRevision: HEAD
+    path: flask-app
     helm:
       values: |
-        replicas: 2
-        minimumMasterNodes: 1
-        resources:
-        requests:
-          cpu: "100m"
-          memory: "1Gi"
+        deployment:
+          image: kaizenacademy/flask-app
   destination:
     server: https://kubernetes.default.svc
     namespace: hello
