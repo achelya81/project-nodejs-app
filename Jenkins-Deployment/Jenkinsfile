@@ -13,8 +13,7 @@ spec:
     image: alpine/helm:3.13.3
     command:
     - sleep
-    args:
-    - "99d"
+    - "3600"
     tty: true
     resources:
       requests:
@@ -27,8 +26,7 @@ spec:
     image: alpine/k8s:1.28.3
     command:
     - sleep
-    args:
-    - "99d"
+    - "3600"
     tty: true
     resources:
       requests:
