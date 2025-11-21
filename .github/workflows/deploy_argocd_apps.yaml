@@ -168,13 +168,13 @@ jobs:
             echo "Processing: $APP_FILE"
             echo "---"
             
-            # Check if template exists
+            # Check if template exists first, then regular file
             TEMPLATE_FILE="ArgoCD/${APP_FILE}.yaml.template"
             REGULAR_FILE="ArgoCD/${APP_FILE}.yaml"
             
             if [ -f "$TEMPLATE_FILE" ]; then
               echo "Found template: $TEMPLATE_FILE"
-              echo "Replacing placeholders and deploying..."
+              echo "Replacing placeholders with envsubst..."
               
               if envsubst < "$TEMPLATE_FILE" | kubectl apply -f -; then
                 echo "✓ $APP_FILE deployed successfully from template"
@@ -186,14 +186,28 @@ jobs:
               
             elif [ -f "$REGULAR_FILE" ]; then
               echo "Found regular file: $REGULAR_FILE"
-              echo "Deploying without template processing..."
               
-              if kubectl apply -f "$REGULAR_FILE"; then
-                echo "✓ $APP_FILE deployed successfully"
-                ((DEPLOYED_COUNT++))
+              # Check if file contains placeholders
+              if grep -q '\${AWS_ACCOUNT_ID}\|\${AWS_REGION}' "$REGULAR_FILE"; then
+                echo "File contains placeholders, using envsubst..."
+                
+                if envsubst < "$REGULAR_FILE" | kubectl apply -f -; then
+                  echo "✓ $APP_FILE deployed successfully with placeholder replacement"
+                  ((DEPLOYED_COUNT++))
+                else
+                  echo "✗ Failed to deploy $APP_FILE"
+                  ((FAILED_COUNT++))
+                fi
               else
-                echo "✗ Failed to deploy $APP_FILE"
-                ((FAILED_COUNT++))
+                echo "No placeholders found, deploying directly..."
+                
+                if kubectl apply -f "$REGULAR_FILE"; then
+                  echo "✓ $APP_FILE deployed successfully"
+                  ((DEPLOYED_COUNT++))
+                else
+                  echo "✗ Failed to deploy $APP_FILE"
+                  ((FAILED_COUNT++))
+                fi
               fi
               
             else

@@ -15,7 +15,7 @@ spec:
         deployment:
           name: web
           image:
-            repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/web
+            repository: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/nodejs-nyan-app/web
             tag: "latest"
           containerPort: 3000
           strategy:
