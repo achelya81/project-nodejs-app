@@ -23,7 +23,7 @@ on:
         description: "ArgoCD app files to deploy: 'all', 'delete_all'"
         required: true
         type: string
-        default: "all"
+        default: "api_app"
 
 jobs:
   deploy-apps:
