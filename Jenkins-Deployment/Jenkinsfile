@@ -49,7 +49,7 @@ properties([
         string(
             name: 'AWS_REGION',
             defaultValue: 'us-east-1',
-            description: 'AWS region'
+            description: 'AWS ECR region for Images to pull'
         )
     ])
 ])
@@ -163,37 +163,14 @@ podTemplate(cloud: 'kubernetes', label: 'helm-deploy', yaml: template) {
                             
                             if (apiUrl != 'pending' && webUrl != 'pending') {
                                 echo """
-========================================
-🚀 Deployment Successful!
-========================================
-
-📦 Applications:
-   ✅ MySQL (StatefulSet)
-   ✅ API (Deployment with HPA)
-   ✅ Web (Deployment with HPA)
-
-🌐 Access URLs:
+* * *  Access URLs  * * * 
    Web: http://${webUrl}
    API: http://${apiUrl}/api/status
 
 ========================================
 """
-                                
-                                currentBuild.description = """
-<div style="padding: 10px; background: #f0f8ff; border-radius: 5px;">
-  <h3 style="color: #2e7d32; margin-top: 0;">🚀 Deployment Complete</h3>
-  <table style="border-collapse: collapse; width: 100%;">
-    <tr>
-      <td style="padding: 8px; font-weight: bold; width: 80px;">Web:</td>
-      <td style="padding: 8px;"><a href="http://${webUrl}" target="_blank" style="color: #1976d2; text-decoration: none;">http://${webUrl}</a></td>
-    </tr>
-    <tr>
-      <td style="padding: 8px; font-weight: bold;">API:</td>
-      <td style="padding: 8px;"><a href="http://${apiUrl}/api/status" target="_blank" style="color: #1976d2; text-decoration: none;">http://${apiUrl}/api/status</a></td>
-    </tr>
-  </table>
-</div>
-"""
+                               
+
                             } else {
                                 echo "⏳ LoadBalancers are still provisioning..."
                                 echo "Run: kubectl get svc -n ${NAMESPACE}"
