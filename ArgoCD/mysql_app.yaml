@@ -1,0 +1,58 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mysql
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/K8-Team/project-nodejs-app.git
+    targetRevision: HEAD
+    path: Kubernetes-Helm/mysql
+    helm:
+      values: |
+        environment: dev
+        statefulset:
+          name: mysql
+          replicas: 1
+          image:
+            repository: mysql
+            tag: "8.0"
+          containerPort: 3306
+          updateStrategy:
+            partition: 0
+        secret:
+          name: mysql-secret
+          data:
+            rootPassword: "rootpassword"
+            user: "some_user"
+            password: "some_password"
+        configmap:
+          name: mysql-config
+          data:
+            database: "myapp"
+        persistence:
+          storageClass: "eks-ebs-storageclass"
+          size: "1Gi"
+          reclaimPolicy: "Delete"
+        service:
+          name: mysql-service
+          type: ClusterIP
+          port: 3306
+          targetPort: 3306
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nodejs
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,0 +1,55 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/K8-Team/project-nodejs-app.git
+    targetRevision: HEAD
+    path: Kubernetes-Helm/web
+    helm:
+      values: |
+        environment: dev
+        deployment:
+          name: web
+          image:
+            repository: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nodejs-nyan-app/web
+            tag: "latest"
+          containerPort: 3000
+          strategy:
+            maxSurge: 1
+            maxUnavailable: 0
+        configmap:
+          name: web-config
+          data:
+            port: "3000"
+            apiHost: "http://api-service.nodejs.svc.cluster.local"
+        service:
+          name: web-service
+          type: ClusterIP
+          port: 80
+          targetPort: 3000
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "100m"
+          limits:
+            memory: "128Mi"
+            cpu: "250m"
+        hpa:
+          name: web-hpa
+          minReplicas: 1
+          maxReplicas: 5
+          targetCPUUtilizationPercentage: 50
+          targetMemoryUtilizationPercentage: 80
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nodejs
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

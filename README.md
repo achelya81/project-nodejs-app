@@ -1,240 +1,664 @@
-## Connect to EKS
-✅ aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
+# Node.js Nyan Cat Application - Cloud-Native Deployment
 
+## Project Overview
 
-## Notes
-- If run SQL server on VM you nedd to: 
-install mysqlserver - sudo apt install mysql-server -y
-sudo vi /etc/mysql/mysql.conf.d/mysqld.conf 
-change bind-adress: 0.0.0.0
-restart mysql server 
+This project demonstrates a complete cloud-native deployment of a Node.js Nyan Cat application on AWS EKS (Elastic Kubernetes Service) using modern DevOps practices. The application consists of a three-tier architecture with a MySQL database, Node.js API backend, and a web frontend, all containerized and deployed using Kubernetes. The infrastructure is provisioned using Terraform, with multiple deployment options including GitHub Actions CI/CD, Jenkins pipelines, and GitOps with ArgoCD. The project showcases best practices for container orchestration, infrastructure as code, automated testing, security scanning, and continuous deployment in a production-ready environment.
 
+## Main Project Components
 
-##  Documentation
-- give IAM Roles in AWS to USER and generate AWS_ACCESS that must be uploaded to GithUb Secretes(or Enviourment)
-- Install DOcker runtime (possible temporary step, only needed for image createion)
-- Install on bastion: sudo apt install awscli, sudo apt install kubectl
-- create Role(that give access to EKS cluster) and added that Role to my Bastion VM
-- Install kubectl on Ubuntu VM Bastion
-- connect to EKS cluster from VM: aws eks --region <region> update-kubeconfig --name <cluster-name>  (check all availabele clusters): 
-   kubectl config get-contexts
-   kubectl config get-clusters
+### 1. **Application Services** (`Kubernetes-Helm/`)
+The core application is split into three microservices, each packaged as a Helm chart for easy deployment and management. The **MySQL** service provides persistent data storage using StatefulSets with EBS volumes, ensuring data durability across pod restarts. The **API** service is a Node.js backend that connects to MySQL and exposes RESTful endpoints, configured with Horizontal Pod Autoscaling (HPA) to handle variable loads. The **Web** service is a Node.js frontend that communicates with the API service and serves the Nyan Cat interface to users. All services include health checks, resource limits, and are designed to run in the `nodejs` namespace with proper service discovery.
 
-- delete cluster:
-   kubectl config delete-context my-eks-cluster
-   kubectl config delete-cluster <cluster_name> (kubectl config get-clusters)
+### 2. **Infrastructure as Code** (`Terraform/`)
+Terraform modules provision and manage the entire AWS infrastructure required for the application. The **cluster** module creates an EKS cluster with managed node groups, VPC networking, security groups, and IAM roles with OIDC provider for service account authentication. The **backend-bucket** module sets up S3 buckets for storing Terraform state with versioning and encryption enabled. The **github-oidc-policy** module configures GitHub Actions OIDC authentication, allowing workflows to assume IAM roles without storing AWS credentials. Additional modules handle EBS CSI driver setup, storage classes, and Helm deployments, providing a complete infrastructure foundation.
 
+### 3. **CI/CD Pipelines** (`.github/workflows/`)
+GitHub Actions workflows automate the entire software delivery lifecycle from code commit to production deployment. The **image build workflows** (`create_api.yaml`, `create_web.yaml`) build Docker images, run comprehensive tests (lint, unit, integration, security), scan for vulnerabilities, and push to AWS ECR with semantic versioning. The **cluster management workflows** (`create_cluster.yaml`, `destroy_cluster.yaml`) provision and tear down EKS infrastructure using Terraform with proper state management. The **application deployment workflows** (`deploy_application.yaml`) deploy the full stack to Kubernetes using Helm, including MySQL with persistent storage, API and Web services with autoscaling, and comprehensive health checks.
 
-- Install Helm on Bastion VM
-    wget https://get.helm.sh/helm-v4.0.0-rc.1-linux-amd64.tar.gz # Replace with the desired version
-    tar -zxvf helm-v4.0.0-rc.1-linux-amd64.tar.gz
-    sudo mv linux-amd64/helm /usr/local/bin/helm
-    helm version *(check Helm version)
+### 4. **GitOps with ArgoCD** (`ArgoCD/`)
+ArgoCD provides declarative GitOps continuous delivery for Kubernetes applications, automatically syncing cluster state with Git repository definitions. The **application manifests** (`api_app.yaml`, `web_app.yaml`, `mysql_app.yaml`) define each service's deployment configuration, including Helm values, resource limits, and sync policies. The **App of Apps pattern** (`nodejs-app-stack.yaml`) manages all three services as a single unit, enabling coordinated deployments and rollbacks. ArgoCD is configured with IRSA (IAM Roles for Service Accounts) for ECR access, automated sync policies for continuous deployment, and self-healing capabilities to maintain desired state.
 
+### 5. **Jenkins CI/CD** (`Jenkins-Deployment/`)
+Jenkins provides an alternative CI/CD platform with a comprehensive pipeline for building, testing, and deploying applications. The **Jenkinsfile** defines a multi-stage pipeline including code checkout, Docker image building with Kaniko (rootless container builds), image scanning, Kubernetes deployment, and automated testing. Jenkins is deployed on EKS using Helm with persistent storage, RBAC configuration for cluster access, and IRSA for ECR authentication. The deployment includes Jenkins agents for distributed builds, integration with GitHub webhooks for automated triggers, and a web UI for pipeline visualization and management.
 
-### Configuration of project:
- - Remote .state file on s3 bucket - all deployed with terraform with modules
- - Custom VPC, 2 private subnets, 2 public subnets, 2 AZ
- - Self-managed Node group: 1 master, 2 worker
- - Persistent storage with AWS EBS CSI driver (gp3 volumes)
- - Centralized StorageClass configuration across all Helm charts
+---
 
+## Prerequisites
 
-Credentials to Jenkins:
-Step 1: Create GitHub Personal Access Token
-Go to GitHub: Settings → Developer settings → Personal access tokens → Tokens (classic)
-Click Generate new token (classic)
-Give it a name: Jenkins CD Pipeline
-Select scopes:
-✅ repo (Full control of private repositories)
-Click Generate token
-Copy the token (you won't see it again!)
-Step 2: Add Token to Jenkins
-Open Jenkins UI: http://localhost:8080
-Go to: Manage Jenkins → Credentials → System → Global credentials
-Click Add Credentials
-Fill in:
-Kind: Username with password
-Scope: Global
-Username: Your GitHub username
-Password: The Personal Access Token you just created
-ID: github-token (must match exactly!)
-Description: GitHub Personal Access Token
-Click Create
+### Required Tools
 
+Install the following tools before deploying the application:
 
-Deploy MySQL from Kubernetes-Helm:
-argocd app create mysql \
-  --repo https://github.com/YOUR_ORG/YOUR_REPO.git \
-  --path Kubernetes-Helm/mysql \
-  --dest-server https://kubernetes.default.svc \
-  --dest-namespace nodejs \
-  --sync-policy automated
-
-
-```vbnet
-                   VPC: 10.0.0.0/16
-  ┌────────────────────────────────────────────┐
-  │                                            │
-  │            AZ-1                  AZ-2      │
-  │   (us-east-1a)             (us-east-1b)    │
-  │                                            │
-  │  ┌───────────────┐       ┌───────────────┐ │
-  │  │ Public Subnet │       │ Public Subnet │ │
-  │  │ 10.0.1.0/24   │       │ 10.0.2.0/24   │ │
-  │  │ IGW / NAT GW  │       │ IGW / NAT GW  │ │
-  │  └───────────────┘       └───────────────┘ │
-  │       │                       │            │
-  │       │                       │            │
-  │  ┌───────────────┐       ┌───────────────┐ │
-  │  │ Private Subnet│       │ Private Subnet│ │
-  │  │ 10.0.101.0/24 │       │ 10.0.102.0/24 │ │
-  │  │ Worker Node 1 │       │ Worker Node 2 │ │
-  │  └───────────────┘       └───────────────┘ │
-  │         │                       │          │
-  │         └───> EKS Cluster / Pods <───────┘
-  │
-  └────────────────────────────────────────────┘
-```
-
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                         Internet                                 │
-└────────────────────────────┬─────────────────────────────────────┘
-                             │
-                             │ HTTP (Port 80)
-                             │
-                    ┌────────▼────────┐
-                    │  Your Laptop    │
-                    │   (Browser)     │
-                    └────────┬────────┘
-                             │
-                             │
-                    ┌────────▼──────────────────────────────────┐
-                    │  AWS Network Load Balancer                │
-                    │  (Internet-facing)                        │
-                    │  DNS: xxx.elb.amazonaws.com               │
-                    │  Port 80 → 3000                           │
-                    └────────┬──────────────────────────────────┘
-                             │
-                             │
-        ┌────────────────────┴────────────────────┐
-        │         EKS Cluster VPC                 │
-        │         (Private Subnets)               │
-        │                                         │
-        │  ┌──────────────────────────────────┐  │
-        │  │  Kubernetes Service              │  │
-        │  │  Type: LoadBalancer              │  │
-        │  │  Port: 80 → 3000                 │  │
-        │  └──────────┬───────────────────────┘  │
-        │             │                           │
-        │  ┌──────────▼───────────────────────┐  │
-        │  │  Pod 1: nodejs-app               │  │
-        │  │  Container Port: 3000            │  │
-        │  └──────────────────────────────────┘  │
-        │                                         │
-        │  ┌──────────────────────────────────┐  │
-        │  │  Pod 2: nodejs-app               │  │
-        │  │  Container Port: 3000            │  │
-        │  └──────────────────────────────────┘  │
-        └─────────────────────────────────────────┘
-```
-
-## Kubernetes Helm Charts
-
-The project includes Helm charts with integrated persistent storage using AWS EBS CSI driver:
-
-### Charts
-- **common-storage**: Centralized StorageClass (eks-ebs-gp3) with encryption, 3000 IOPS, 125 MB/s throughput
-- **mysql**: StatefulSet with persistent storage enabled by default (5Gi)
-- **api**: Deployment with optional persistent storage support
-- **web**: Deployment with optional persistent storage support
-- **nodejs-app**: Umbrella chart deploying the complete stack
-
-### Quick Start
+#### 1. **AWS CLI** (v2.x or later)
 ```bash
-cd Kubernetes-Helm/nodejs-app
-helm dependency build
-helm install nodejs-app . --namespace nodejs --create-namespace
+# Linux/macOS
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+unzip awscliv2.zip
+sudo ./aws/install
+
+# Windows (PowerShell)
+msiexec.exe /i https://awscli.amazonaws.com/AWSCLIV2.msi
+
+# Verify installation
+aws --version
+
+# Configure AWS credentials
+aws configure
 ```
 
-### Documentation
-- [README.md](Kubernetes-Helm/README.md) - Overview and quick start
-- [STORAGE-README.md](Kubernetes-Helm/STORAGE-README.md) - Complete storage architecture
-- [DEPLOYMENT-GUIDE.md](Kubernetes-Helm/DEPLOYMENT-GUIDE.md) - Step-by-step deployment
-- [ARCHITECTURE.md](Kubernetes-Helm/ARCHITECTURE.md) - Visual architecture diagrams
-- [EXAMPLES.md](Kubernetes-Helm/EXAMPLES.md) - 15 practical deployment scenarios
-- [VALUES-REFERENCE.md](Kubernetes-Helm/VALUES-REFERENCE.md) - All configurable parameters
-- [CHANGES.md](Kubernetes-Helm/CHANGES.md) - Recent changes and migration guide
-- [INTEGRATION-SUMMARY.md](Kubernetes-Helm/INTEGRATION-SUMMARY.md) - Complete integration summary
+#### 2. **kubectl** (v1.28 or later)
+```bash
+# Linux
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+chmod +x kubectl
+sudo mv kubectl /usr/local/bin/
 
-## IAM Roles Architecture
+# macOS
+brew install kubectl
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     EKS Cluster                              │
-│                                                              │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  Control Plane                                      │    │
-│  │  Role: eks-cluster-role                            │    │
-│  │  - AmazonEKSClusterPolicy                          │    │
-│  │  - AmazonEKSVPCResourceController                  │    │
-│  └────────────────────────────────────────────────────┘    │
-│                                                              │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  Worker Nodes (EC2)                                │    │
-│  │  Role: eks-node-group-role                         │    │
-│  │  - AmazonEKSWorkerNodePolicy                       │    │
-│  │  - AmazonEKS_CNI_Policy                            │    │
-│  │  - AmazonEC2ContainerRegistryPowerUser             │    │
-│  │  - CloudWatchAgentServerPolicy                     │    │
-│  │  - AmazonEBSCSIDriverPolicy                        │    │
-│  │  - Custom Secrets Manager Policy                   │    │
-│  │                                                     │    │
-│  │  ┌──────────────────────────────────────────┐     │    │
-│  │  │  Pods (via IRSA)                         │     │    │
-│  │  │                                           │     │    │
-│  │  │  ┌────────────────────────────────┐      │     │    │
-│  │  │  │ AWS Load Balancer Controller   │      │     │    │
-│  │  │  │ Role: aws-lb-controller        │      │     │    │
-│  │  │  │ - Create/Manage ALB/NLB        │      │     │    │
-│  │  │  │ - Manage Target Groups         │      │     │    │
-│  │  │  │ - Configure Security Groups    │      │     │    │
-│  │  │  └────────────────────────────────┘      │     │    │
-│  │  │                                           │     │    │
-│  │  │  ┌────────────────────────────────┐      │     │    │
-│  │  │  │ EBS CSI Driver                 │      │     │    │
-│  │  │  │ Role: ebs-csi-driver           │      │     │    │
-│  │  │  │ - Create/Attach EBS Volumes    │      │     │    │
-│  │  │  │ - Manage Snapshots             │      │     │    │
-│  │  │  │ - Volume Encryption            │      │     │    │
-│  │  │  └────────────────────────────────┘      │     │    │
-│  │  │                                           │     │    │
-│  │  │  ┌────────────────────────────────┐      │     │    │
-│  │  │  │ Your Node.js App               │      │     │    │
-│  │  │  │ - Access ECR                   │      │     │    │
-│  │  │  │ - Write CloudWatch Logs        │      │     │    │
-│  │  │  │ - Read Secrets Manager         │      │     │    │
-│  │  │  └────────────────────────────────┘      │     │    │
-│  │  │                                           │     │    │
-│  │  │  ┌────────────────────────────────┐      │     │    │
-│  │  │  │ Database (PostgreSQL/MySQL)    │      │     │    │
-│  │  │  │ - Persistent EBS Volume        │      │     │    │
-│  │  │  │ - Encrypted Storage            │      │     │    │
-│  │  │  └────────────────────────────────┘      │     │    │
-│  │  └──────────────────────────────────────────┘     │    │
-│  └────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────┘
+# Windows (PowerShell)
+choco install kubernetes-cli
+
+# Verify installation
+kubectl version --client
 ```
 
+#### 3. **Terraform** (v1.6.0 or later)
+```bash
+# Linux
+wget https://releases.hashicorp.com/terraform/1.6.0/terraform_1.6.0_linux_amd64.zip
+unzip terraform_1.6.0_linux_amd64.zip
+sudo mv terraform /usr/local/bin/
+
+# macOS
+brew install terraform
+
+# Windows (PowerShell)
+choco install terraform
+
+# Verify installation
+terraform version
+```
+
+#### 4. **Helm** (v3.12 or later)
+```bash
+# Linux/macOS
+curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+# Windows (PowerShell)
+choco install kubernetes-helm
+
+# Verify installation
+helm version
+```
+
+#### 5. **Docker** (v24.x or later)
+```bash
+# Linux (Ubuntu/Debian)
+curl -fsSL https://get.docker.com -o get-docker.sh
+sudo sh get-docker.sh
+sudo usermod -aG docker $USER
+
+# macOS
+# Download Docker Desktop from https://www.docker.com/products/docker-desktop
+
+# Windows
+# Download Docker Desktop from https://www.docker.com/products/docker-desktop
+
+# Verify installation
+docker --version
+```
+
+#### 6. **ArgoCD CLI** (Optional, for GitOps)
+```bash
+# Linux
+curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+chmod +x argocd
+sudo mv argocd /usr/local/bin/
+
+# macOS
+brew install argocd
+
+# Windows (PowerShell)
+$url = "https://github.com/argoproj/argo-cd/releases/latest/download/argocd-windows-amd64.exe"
+$output = "$env:USERPROFILE\argocd.exe"
+Invoke-WebRequest -Uri $url -OutFile $output
+
+# Verify installation
+argocd version --client
+```
+
+### AWS Account Setup
+
+#### 1. **Create AWS Account**
+- Sign up at https://aws.amazon.com/
+- Verify email and set up billing
+
+#### 2. **Create IAM User for Terraform**
+```bash
+# Create IAM user with AdministratorAccess (for initial setup)
+aws iam create-user --user-name terraform-user
+
+# Attach admin policy
+aws iam attach-user-policy \
+  --user-name terraform-user \
+  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+
+# Create access keys
+aws iam create-access-key --user-name terraform-user
+
+# Save the AccessKeyId and SecretAccessKey
+```
+
+#### 3. **Configure AWS Credentials**
+```bash
+# Set up AWS profile
+aws configure --profile terraform
+# Enter: Access Key ID
+# Enter: Secret Access Key
+# Enter: Default region (e.g., us-east-1)
+# Enter: Default output format (json)
+
+# Verify configuration
+aws sts get-caller-identity --profile terraform
+```
+
+### GitHub Repository Setup
+
+#### 1. **Fork/Clone Repository**
+```bash
+# Clone the repository
+git clone https://github.com/K8-Team/project-nodejs-app.git
+cd project-nodejs-app
+```
+
+#### 2. **Configure GitHub Secrets**
+
+Go to **Settings → Secrets and variables → Actions** and add:
+
+| Secret Name | Description | How to Get |
+|-------------|-------------|------------|
+| `AWS_ACCOUNT_ID` | Your AWS Account ID | `aws sts get-caller-identity --query Account --output text` |
+| `AWS_ACCESS_KEY_ID` | AWS Access Key | From IAM user creation |
+| `AWS_SECRET_ACCESS_KEY` | AWS Secret Key | From IAM user creation |
+| `DOCKERHUB_USERNAME` | Docker Hub username | Your Docker Hub account |
+| `DOCKERHUB_TOKEN` | Docker Hub access token | Docker Hub → Account Settings → Security |
+
+#### 3. **Update Repository URLs**
+
+Update the repository URL in ArgoCD manifests:
+```bash
+# Edit these files and replace with your repository URL:
+# - ArgoCD/api_app.yaml
+# - ArgoCD/web_app.yaml
+# - ArgoCD/mysql_app.yaml
+# - ArgoCD/nodejs-app-stack.yaml
+
+# Find and replace
+sed -i 's|https://github.com/K8-Team/project-nodejs-app.git|https://github.com/YOUR_USERNAME/project-nodejs-app.git|g' ArgoCD/*.yaml
+```
+
+---
+
+## Deployment Methods
+
+### Method 1: GitHub Actions (Recommended)
+
+#### Step 1: Create EKS Cluster
+
+1. Go to **Actions** tab in GitHub
+2. Select **"Create EKS Cluster with Terraform"**
+3. Click **"Run workflow"**
+4. Configure:
+   - **Action**: `Create_Cluster`
+   - **Region**: `us-east-1` (or your preferred region)
+   - **Cluster Name**: `my-eks-cluster`
+   - **Node Instance Type**: `t3.medium`
+   - **Desired Nodes**: `2`
+5. Click **"Run workflow"**
+6. Wait ~15-20 minutes for cluster creation
+
+#### Step 2: Build and Push Docker Images
+
+**Build API Image:**
+1. Go to **Actions** → **"Build/Push Image to AWS ECR"**
+2. Click **"Run workflow"**
+3. Configure:
+   - **Version Bump**: `patch`
+   - **Push on Test Failure**: `no`
+   - **Image Name**: `api`
+   - **ECR Region**: `us-east-1`
+   - **ECR Repository**: `nodejs-nyan-app`
+4. Click **"Run workflow"**
+
+**Build Web Image:**
+1. Repeat above steps with **Image Name**: `web`
+
+#### Step 3: Deploy Applications
+
+1. Go to **Actions** → **"Deploy NodeJS Nyancat with Helm"**
+2. Click **"Run workflow"**
+3. Configure:
+   - **Action**: `Deploy_Application`
+   - **Region**: `us-east-1`
+   - **Cluster Name**: `my-eks-cluster`
+   - **S3 Bucket**: `your-unique-bucket-name`
+   - **API Image Tag**: `latest`
+   - **Web Image Tag**: `latest`
+   - **MySQL Image Tag**: `8.0`
+4. Click **"Run workflow"**
+5. Wait ~10-15 minutes for deployment
+
+#### Step 4: Access Applications
+
+```bash
+# Configure kubectl
+aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
+
+# Check pods
+kubectl get pods -n nodejs
+
+# Port-forward to Web service
+kubectl port-forward -n nodejs svc/web-service 8080:80
+
+# Open browser: http://localhost:8080
+```
+
+### Method 2: GitOps with ArgoCD
+
+#### Step 1: Deploy ArgoCD
+
+1. Go to **Actions** → **"Deploy ArgoCD with Helm"**
+2. Click **"Run workflow"**
+3. Configure:
+   - **Action**: `Deploy_ArgoCD`
+   - **Region**: `us-east-1`
+   - **Cluster Name**: `my-eks-cluster`
+   - **Admin Password**: (leave empty for auto-generated)
+4. Click **"Run workflow"**
+5. Note the admin password from workflow output
+
+#### Step 2: Access ArgoCD UI
+
+```bash
+# Port-forward to ArgoCD
+kubectl port-forward -n argocd svc/argocd-server 8080:443
+
+# Open browser: https://localhost:8080
+# Username: admin
+# Password: (from workflow output)
+```
+
+#### Step 3: Update ECR URLs
+
+```bash
+# Get your AWS account ID
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+
+# Update ArgoCD manifests
+./ArgoCD/update-ecr-urls.sh $ACCOUNT_ID us-east-1
+
+# Commit and push changes
+git add ArgoCD/
+git commit -m "Update ECR URLs"
+git push
+```
+
+#### Step 4: Deploy Applications via ArgoCD
+
+```bash
+# Deploy using App of Apps pattern
+kubectl apply -f ArgoCD/nodejs-app-stack.yaml
+
+# Or deploy individually
+kubectl apply -f ArgoCD/mysql_app.yaml
+kubectl apply -f ArgoCD/api_app.yaml
+kubectl apply -f ArgoCD/web_app.yaml
+
+# Monitor deployment in ArgoCD UI
+```
+
+### Method 3: Jenkins CI/CD
+
+#### Step 1: Deploy Jenkins
+
+1. Go to **Actions** → **"Deploy Jenkins with Helm on ECR"**
+2. Click **"Run workflow"**
+3. Configure:
+   - **Action**: `Deploy_Jenkins`
+   - **Region**: `us-east-1`
+   - **Cluster Name**: `my-eks-cluster`
+   - **Storage Size**: `5Gi`
+4. Click **"Run workflow"**
+
+#### Step 2: Access Jenkins
+
+```bash
+# Get Jenkins password
+kubectl get secret -n jenkins jenkins -o jsonpath="{.data.jenkins-admin-password}" | base64 --decode
+echo
+
+# Port-forward to Jenkins
+kubectl port-forward -n jenkins svc/jenkins 8080:8080
+
+# Open browser: http://localhost:8080
+# Username: admin
+# Password: (from above command)
+```
+
+#### Step 3: Configure Jenkins Pipeline
+
+1. In Jenkins UI, click **"New Item"**
+2. Enter name: `nodejs-nyan-app`
+3. Select **"Pipeline"**
+4. Under **Pipeline**, select **"Pipeline script from SCM"**
+5. SCM: **Git**
+6. Repository URL: `https://github.com/YOUR_USERNAME/project-nodejs-app.git`
+7. Script Path: `Jenkins-Deployment/Jenkinsfile`
+8. Click **"Save"**
+
+#### Step 4: Run Pipeline
+
+1. Click **"Build Now"**
+2. Monitor pipeline execution
+3. View logs for each stage
+
+### Method 4: Manual Deployment with Terraform and Helm
+
+#### Step 1: Create S3 Backend Bucket
+
+```bash
+cd Terraform/backend-bucket
+
+# Initialize Terraform
+terraform init
+
+# Create bucket
+terraform apply -auto-approve
+
+# Note the bucket name from output
+```
+
+#### Step 2: Deploy EKS Cluster
+
+```bash
+cd ../cluster
+
+# Initialize with backend
+terraform init \
+  -backend-config="bucket=YOUR_BUCKET_NAME" \
+  -backend-config="key=eks-cluster/terraform.tfstate" \
+  -backend-config="region=us-east-1"
+
+# Review plan
+terraform plan
+
+# Apply configuration
+terraform apply -auto-approve
+
+# Configure kubectl
+aws eks update-kubeconfig --region us-east-1 --name my-eks-cluster
+```
+
+#### Step 3: Build and Push Docker Images
+
+```bash
+# Login to ECR
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com
+
+# Build API image
+docker build -t api:latest .
+docker tag api:latest $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:latest
+docker push $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api:latest
+
+# Build Web image
+docker build -t web:latest ./web
+docker tag web:latest $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web:latest
+docker push $(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web:latest
+```
+
+#### Step 4: Deploy Applications with Helm
+
+```bash
+# Create namespace
+kubectl create namespace nodejs
+
+# Deploy MySQL
+helm install mysql ./Kubernetes-Helm/mysql \
+  --namespace nodejs \
+  --set statefulset.image.tag=8.0
+
+# Deploy API
+helm install api ./Kubernetes-Helm/api \
+  --namespace nodejs \
+  --set deployment.image.repository=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/api \
+  --set deployment.image.tag=latest
+
+# Deploy Web
+helm install web ./Kubernetes-Helm/web \
+  --namespace nodejs \
+  --set deployment.image.repository=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com/nodejs-nyan-app/web \
+  --set deployment.image.tag=latest
+```
+
+---
+
+## Verification and Testing
+
+### Check Cluster Status
+
+```bash
+# View all resources
+kubectl get all -n nodejs
+
+# Check pods
+kubectl get pods -n nodejs -o wide
+
+# Check services
+kubectl get svc -n nodejs
+
+# Check HPA
+kubectl get hpa -n nodejs
+
+# Check PVC (for MySQL)
+kubectl get pvc -n nodejs
+```
+
+### Test Application Health
+
+```bash
+# Test API health endpoint
+kubectl port-forward -n nodejs svc/api-service 3000:80
+curl http://localhost:3000/health
+
+# Test Web application
+kubectl port-forward -n nodejs svc/web-service 8080:80
+# Open browser: http://localhost:8080
+```
+
+### View Logs
+
+```bash
+# API logs
+kubectl logs -n nodejs -l app=api --tail=50
+
+# Web logs
+kubectl logs -n nodejs -l app=web --tail=50
+
+# MySQL logs
+kubectl logs -n nodejs -l app=mysql --tail=50
+```
+
+### Monitor Resources
+
+```bash
+# Node resources
+kubectl top nodes
+
+# Pod resources
+kubectl top pods -n nodejs
+
+# Describe pod for details
+kubectl describe pod -n nodejs <pod-name>
+```
+
+---
+
+## Troubleshooting
+
+### Common Issues
+
+#### 1. **Pods Not Starting**
+
+```bash
+# Check pod status
+kubectl get pods -n nodejs
+
+# Describe pod for events
+kubectl describe pod -n nodejs <pod-name>
+
+# Check logs
+kubectl logs -n nodejs <pod-name>
+
+# Common causes:
+# - Image pull errors (check ECR permissions)
+# - Resource limits (check node capacity)
+# - Configuration errors (check ConfigMaps/Secrets)
+```
+
+#### 2. **Image Pull Errors**
+
+```bash
+# Verify ECR repository exists
+aws ecr describe-repositories --region us-east-1
+
+# Check IRSA configuration
+kubectl describe sa -n nodejs
+
+# Verify IAM role has ECR permissions
+aws iam get-role --role-name Role-ArgoCD-Deployment
+```
+
+#### 3. **MySQL PVC Pending**
+
+```bash
+# Check EBS CSI driver
+kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver
+
+# Check storage class
+kubectl get storageclass
+
+# Describe PVC for events
+kubectl describe pvc -n nodejs
+```
+
+#### 4. **Service Not Accessible**
+
+```bash
+# Check service endpoints
+kubectl get endpoints -n nodejs
+
+# Verify pod labels match service selector
+kubectl get pods -n nodejs --show-labels
+
+# Test service connectivity
+kubectl run test-pod --rm -it --image=busybox -- wget -O- http://api-service.nodejs.svc.cluster.local
+```
+
+---
+
+## Cleanup
+
+### Delete Applications
+
+```bash
+# Using Helm
+helm uninstall mysql api web -n nodejs
+
+# Using ArgoCD
+kubectl delete -f ArgoCD/nodejs-app-stack.yaml
+
+# Delete namespace
+kubectl delete namespace nodejs
+```
+
+### Destroy EKS Cluster
+
+**Via GitHub Actions:**
+1. Go to **Actions** → **"Destroy EKS Cluster"**
+2. Click **"Run workflow"**
+3. Configure cluster name and region
+4. Click **"Run workflow"**
+
+**Via Terraform:**
+```bash
+cd Terraform/cluster
+terraform destroy -auto-approve
+```
+
+### Delete S3 Backend Bucket
+
+```bash
+cd Terraform/backend-bucket
+terraform destroy -auto-approve
+```
+
+---
+
+## Project Structure
+
+```
+project-nodejs-app/
+├── .github/workflows/          # GitHub Actions CI/CD pipelines
+│   ├── create_api.yaml         # Build and push API image to ECR
+│   ├── create_web.yaml         # Build and push Web image to ECR
+│   ├── create_cluster.yaml     # Create EKS cluster with Terraform
+│   ├── destroy_cluster.yaml    # Destroy EKS cluster
+│   ├── deploy_application.yaml # Deploy full stack with Helm
+│   ├── deploy_argocd.yaml      # Deploy ArgoCD for GitOps
+│   └── deploy_jenkins.yaml     # Deploy Jenkins for CI/CD
+├── ArgoCD/                     # ArgoCD application manifests
+│   ├── api_app.yaml            # API application definition
+│   ├── web_app.yaml            # Web application definition
+│   ├── mysql_app.yaml          # MySQL application definition
+│   ├── nodejs-app-stack.yaml   # App of Apps (manages all)
+│   ├── README.md               # ArgoCD documentation
+│   └── QUICK_START.md          # Quick deployment guide
+├── Kubernetes-Helm/            # Helm charts for applications
+│   ├── api/                    # API Helm chart
+│   │   ├── Chart.yaml
+│   │   ├── values.yaml
+│   │   └── templates/
+│   ├── web/                    # Web Helm chart
+│   │   ├── Chart.yaml
+│   │   ├── values.yaml
+│   │   └── templates/
+│   └── mysql/                  # MySQL Helm chart
+│       ├── Chart.yaml
+│       ├── values.yaml
+│       └── templates/
+├── Terraform/                  # Infrastructure as Code
+│   ├── backend-bucket/         # S3 bucket for Terraform state
+│   ├── cluster/                # EKS cluster configuration
+│   ├── github-oidc-policy/     # GitHub OIDC authentication
+│   ├── helm-deploy/            # Helm deployment module
+│   └── modules/                # Reusable Terraform modules
+├── Jenkins-Deployment/         # Jenkins CI/CD configuration
+│   ├── Jenkinsfile             # Jenkins pipeline definition
+│   └── web/                    # Web-specific Jenkins config
+└── README.md                   # This file
+```
 
 
-```txt
-   ______ _  __     _______           _            
-  |  ____| | \ \   / / ____|         | |           
-  | |__  | |  \ \_/ / |     ___    __| | ___ _ __  
-  |  __| | |   \   /| |    / _ \  / _` |/ _ \ '__| 
-  | |____| |____| | | |___| (_) || (_| |  __/ |    
-  |______|______|_|  \_____\___/  \__,_|\___|_|    
-```  
+### External Links
+
+- [AWS EKS Documentation](https://docs.aws.amazon.com/eks/)
+- [Terraform AWS Provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs)
+- [Helm Documentation](https://helm.sh/docs/)
+- [ArgoCD Documentation](https://argo-cd.readthedocs.io/)
+- [Jenkins Documentation](https://www.jenkins.io/doc/)
+- [Kubernetes Documentation](https://kubernetes.io/docs/)
+
+---
+
+
