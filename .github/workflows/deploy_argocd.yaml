@@ -1,0 +1,998 @@
+name: Deploy ArgoCD with Helm
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        type: choice
+        options:
+          - Deploy_ArgoCD
+          - Destroy_ArgoCD
+        default: Deploy_ArgoCD
+      region:
+        description: "AWS region"
+        required: true
+        type: choice
+        options:
+          - us-east-1
+          - us-east-2
+          - us-west-1
+          - us-west-2
+          - ca-central-1
+        default: us-east-1
+      cluster_name:
+        description: "EKS cluster name"
+        required: true
+        type: string
+        default: "my-eks-cluster"
+      admin_password:
+        description: "ArgoCD admin password (leave empty for auto-generated)"
+        required: false
+        type: string
+        default: ""
+
+env:
+  NAMESPACE: 'argocd'
+  HELM_REPO: 'https://argoproj.github.io/argo-helm'
+  HELM_CHART: 'argo/argo-cd'
+  RELEASE_NAME: 'argocd'
+
+jobs:
+  deploy-argocd:
+    name: Deploy ArgoCD
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/Role-GitHubActionsTerraformEKSInfra
+          role-session-name: GitHubActions-ArgoCDDeploy-${{ github.run_id }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Get AWS Account ID
+        id: account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "AWS Account: $ACCOUNT_ID"
+
+      - name: Verify EKS Cluster
+        run: |
+          if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
+            echo "EKS cluster found"
+          else
+            echo "EKS cluster not found"
+            exit 1
+          fi
+
+      - name: Get Runner IP and Setup Access
+        id: runner_ip
+        run: |
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json | jq -c .)
+          echo "$CURRENT_CIDRS" > /tmp/original_cidrs.json
+          
+          NEW_CIDRS=$(echo "$CURRENT_CIDRS" | jq --arg ip "$RUNNER_IP/32" '. + [$ip] | unique')
+          aws eks update-cluster-config \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }} \
+            --resources-vpc-config "publicAccessCidrs=$NEW_CIDRS"
+          aws eks wait cluster-active \
+            --name ${{ inputs.cluster_name }} \
+            --region ${{ inputs.region }}
+
+      - name: Create EKS Access Entry
+        continue-on-error: true
+        run: |
+          ROLE_ARN="arn:aws:iam::${{ steps.account.outputs.account_id }}:role/Role-GitHubActionsTerraformEKSInfra"
+          aws eks create-access-entry \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --type STANDARD \
+            --region ${{ inputs.region }} 2>/dev/null || echo "Access entry exists"
+          aws eks associate-access-policy \
+            --cluster-name ${{ inputs.cluster_name }} \
+            --principal-arn "$ROLE_ARN" \
+            --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+            --access-scope type=cluster \
+            --region ${{ inputs.region }} 2>/dev/null || true
+
+      - name: Add ArgoCD Helm Repository
+        run: |
+          helm repo add argo ${{ env.HELM_REPO }}
+          helm repo update
+          echo "ArgoCD Helm repository added"
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
+          kubectl cluster-info
+          echo "kubectl configured"
+
+      - name: Create Namespace
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          kubectl create namespace ${{ env.NAMESPACE }} 2>/dev/null || true
+          echo "Namespace ready"
+
+      - name: Generate ArgoCD Admin Password
+        if: inputs.action == 'Deploy_ArgoCD'
+        id: password
+        run: |
+          if [ -z "${{ inputs.admin_password }}" ]; then
+            # Generate random password
+            ADMIN_PASSWORD=$(openssl rand -base64 16 | tr -d "=+/" | cut -c1-16)
+            echo "Generated random password"
+          else
+            ADMIN_PASSWORD="${{ inputs.admin_password }}"
+            echo "Using provided password"
+          fi
+          
+          # Hash the password for ArgoCD (bcrypt)
+          HASHED_PASSWORD=$(htpasswd -nbBC 10 "" "$ADMIN_PASSWORD" | tr -d ':\n' | sed 's/$2y/$2a/')
+          
+          echo "admin_password=$ADMIN_PASSWORD" >> $GITHUB_OUTPUT
+          echo "hashed_password=$HASHED_PASSWORD" >> $GITHUB_OUTPUT
+          echo "Password prepared"
+
+      - name: Check Cluster Capacity
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Checking Cluster Capacity"
+          echo ""
+          echo "Nodes:"
+          kubectl get nodes -o wide
+          echo ""
+          echo "Current Pods:"
+          kubectl get pods -A -o wide
+          echo ""
+          echo "Node Resources:"
+          kubectl top nodes || echo "Metrics not available"
+          echo ""
+
+      - name: Deploy ArgoCD
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Deploying ArgoCD with Official Helm Chart"
+          
+          # Check if ArgoCD is already installed
+          if helm list -n ${{ env.NAMESPACE }} | grep -q ${{ env.RELEASE_NAME }}; then
+            echo "ArgoCD already installed, upgrading..."
+            helm upgrade ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
+              --namespace ${{ env.NAMESPACE }} \
+              --set configs.secret.argocdServerAdminPassword="${{ steps.password.outputs.hashed_password }}" \
+              --set server.service.type=ClusterIP \
+              --set server.resources.requests.memory=256Mi \
+              --set server.resources.requests.cpu=100m \
+              --set server.resources.limits.memory=512Mi \
+              --set server.resources.limits.cpu=500m \
+              --set controller.resources.requests.memory=256Mi \
+              --set controller.resources.requests.cpu=100m \
+              --set controller.resources.limits.memory=512Mi \
+              --set controller.resources.limits.cpu=500m \
+              --set repoServer.resources.requests.memory=128Mi \
+              --set repoServer.resources.requests.cpu=50m \
+              --set repoServer.resources.limits.memory=256Mi \
+              --set repoServer.resources.limits.cpu=200m \
+              --set dex.resources.requests.memory=64Mi \
+              --set dex.resources.requests.cpu=50m \
+              --set dex.resources.limits.memory=128Mi \
+              --set dex.resources.limits.cpu=100m \
+              --set redis.resources.requests.memory=64Mi \
+              --set redis.resources.requests.cpu=50m \
+              --set redis.resources.limits.memory=128Mi \
+              --set redis.resources.limits.cpu=100m
+            echo "ArgoCD upgrade initiated"
+          else
+            echo "Installing ArgoCD for the first time..."
+            helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
+              --namespace ${{ env.NAMESPACE }} \
+              --create-namespace \
+              --set configs.secret.argocdServerAdminPassword="${{ steps.password.outputs.hashed_password }}" \
+              --set server.service.type=ClusterIP \
+              --set server.resources.requests.memory=256Mi \
+              --set server.resources.requests.cpu=100m \
+              --set server.resources.limits.memory=512Mi \
+              --set server.resources.limits.cpu=500m \
+              --set controller.resources.requests.memory=256Mi \
+              --set controller.resources.requests.cpu=100m \
+              --set controller.resources.limits.memory=512Mi \
+              --set controller.resources.limits.cpu=500m \
+              --set repoServer.resources.requests.memory=128Mi \
+              --set repoServer.resources.requests.cpu=50m \
+              --set repoServer.resources.limits.memory=256Mi \
+              --set repoServer.resources.limits.cpu=200m \
+              --set dex.resources.requests.memory=64Mi \
+              --set dex.resources.requests.cpu=50m \
+              --set dex.resources.limits.memory=128Mi \
+              --set dex.resources.limits.cpu=100m \
+              --set redis.resources.requests.memory=64Mi \
+              --set redis.resources.requests.cpu=50m \
+              --set redis.resources.limits.memory=128Mi \
+              --set redis.resources.limits.cpu=100m
+            echo "ArgoCD installation initiated"
+          fi
+          
+          echo ""
+          echo "Helm release status:"
+          helm list -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "Checking ArgoCD resources..."
+          kubectl get all -n ${{ env.NAMESPACE }}
+
+      - name: Wait for ArgoCD Server
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Waiting for ArgoCD Server to be ready"
+          
+          echo "Waiting for ArgoCD Server Deployment..."
+          kubectl rollout status deployment/${{ env.RELEASE_NAME }}-server -n ${{ env.NAMESPACE }} --timeout=5m || {
+            echo "ArgoCD Server failed to start"
+            echo ""
+            echo "Pod status:"
+            kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-server
+            echo ""
+            echo "Pod description:"
+            kubectl describe pod -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-server
+            echo ""
+            echo "Pod logs:"
+            kubectl logs -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-server --tail=50
+            exit 1
+          }
+          
+          echo ""
+          echo "ArgoCD Server is ready!"
+          kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-server
+
+      - name: Wait for ArgoCD Application Controller
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Waiting for ArgoCD Application Controller to be ready"
+          
+          kubectl rollout status statefulset/${{ env.RELEASE_NAME }}-application-controller -n ${{ env.NAMESPACE }} --timeout=5m || {
+            echo "ArgoCD Application Controller failed to start"
+            kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-application-controller
+            kubectl describe pod -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-application-controller
+            exit 1
+          }
+          
+          echo "ArgoCD Application Controller is ready!"
+
+      - name: Wait for ArgoCD Repo Server
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Waiting for ArgoCD Repo Server to be ready"
+          
+          kubectl rollout status deployment/${{ env.RELEASE_NAME }}-repo-server -n ${{ env.NAMESPACE }} --timeout=5m || {
+            echo "ArgoCD Repo Server failed to start"
+            kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/name=argocd-repo-server
+            exit 1
+          }
+          
+          echo "ArgoCD Repo Server is ready!"
+
+      - name: Configure ArgoCD CLI Access
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Installing ArgoCD CLI"
+          
+          # Download and install ArgoCD CLI
+          curl -sSL -o /tmp/argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+          chmod +x /tmp/argocd
+          sudo mv /tmp/argocd /usr/local/bin/argocd
+          
+          echo "ArgoCD CLI installed"
+          argocd version --client
+
+      - name: Setup RBAC for ArgoCD
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "Setting up RBAC for ArgoCD"
+          
+          cat <<EOF | kubectl apply -f -
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: argocd-manager
+            namespace: ${{ env.NAMESPACE }}
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: argocd-manager-role
+          rules:
+            - apiGroups: ["*"]
+              resources: ["*"]
+              verbs: ["*"]
+            - nonResourceURLs: ["*"]
+              verbs: ["*"]
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: argocd-manager-binding
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: argocd-manager-role
+          subjects:
+            - kind: ServiceAccount
+              name: argocd-manager
+              namespace: ${{ env.NAMESPACE }}
+          EOF
+          
+          echo "RBAC for ArgoCD configured"
+
+      - name: Setup IRSA for ArgoCD Application Controller
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "=========================================="
+          echo "Setting up IRSA for ArgoCD Application Controller"
+          echo "=========================================="
+          
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          AWS_REGION="${{ inputs.region }}"
+          NAMESPACE="${{ env.NAMESPACE }}"
+          SERVICE_ACCOUNT_NAME="argocd-application-controller"
+          IAM_ROLE_NAME="Role-ArgoCD-Deployment"
+          IAM_POLICY_NAME="Policy-ArgoCD-Deployment"
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          
+          echo "Cluster: $CLUSTER_NAME"
+          echo "Region: $AWS_REGION"
+          echo "Namespace: $NAMESPACE"
+          echo "Service Account: $SERVICE_ACCOUNT_NAME"
+          echo ""
+          
+          # Get OIDC provider
+          OIDC_PROVIDER=$(aws eks describe-cluster --name $CLUSTER_NAME --region $AWS_REGION --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
+          OIDC_PROVIDER_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:oidc-provider/${OIDC_PROVIDER}"
+          echo "OIDC Provider: $OIDC_PROVIDER"
+          
+          # Create comprehensive IAM policy for ArgoCD
+          cat > /tmp/argocd-deployment-policy.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "ECRFullAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "ecr:GetAuthorizationToken",
+                  "ecr:BatchCheckLayerAvailability",
+                  "ecr:GetDownloadUrlForLayer",
+                  "ecr:BatchGetImage",
+                  "ecr:PutImage",
+                  "ecr:InitiateLayerUpload",
+                  "ecr:UploadLayerPart",
+                  "ecr:CompleteLayerUpload",
+                  "ecr:CreateRepository",
+                  "ecr:DescribeRepositories",
+                  "ecr:ListImages",
+                  "ecr:DescribeImages",
+                  "ecr:BatchDeleteImage",
+                  "ecr:GetRepositoryPolicy",
+                  "ecr:SetRepositoryPolicy",
+                  "ecr:DeleteRepository",
+                  "ecr:PutLifecyclePolicy",
+                  "ecr:GetLifecyclePolicy"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "EKSReadAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "eks:DescribeCluster",
+                  "eks:ListClusters",
+                  "eks:DescribeNodegroup",
+                  "eks:ListNodegroups"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "SecretsManagerAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "secretsmanager:GetSecretValue",
+                  "secretsmanager:DescribeSecret",
+                  "secretsmanager:ListSecrets"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "SSMParameterAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "ssm:GetParameter",
+                  "ssm:GetParameters",
+                  "ssm:GetParametersByPath"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "S3Access",
+                "Effect": "Allow",
+                "Action": [
+                  "s3:GetObject",
+                  "s3:ListBucket",
+                  "s3:PutObject"
+                ],
+                "Resource": "*"
+              }
+            ]
+          }
+          EOF
+          
+          # Create or update IAM policy
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          if aws iam get-policy --policy-arn $POLICY_ARN 2>/dev/null; then
+              echo "IAM policy already exists, creating new version..."
+              
+              # Get current default version
+              CURRENT_VERSION=$(aws iam get-policy --policy-arn $POLICY_ARN --query 'Policy.DefaultVersionId' --output text)
+              
+              # Create new policy version
+              aws iam create-policy-version \
+                  --policy-arn $POLICY_ARN \
+                  --policy-document file:///tmp/argocd-deployment-policy.json \
+                  --set-as-default
+              
+              # Delete old version (keep only latest)
+              aws iam delete-policy-version \
+                  --policy-arn $POLICY_ARN \
+                  --version-id $CURRENT_VERSION 2>/dev/null || true
+              
+              echo "IAM policy updated with new permissions"
+          else
+              aws iam create-policy \
+                  --policy-name $IAM_POLICY_NAME \
+                  --policy-document file:///tmp/argocd-deployment-policy.json \
+                  --description "Policy for ArgoCD to deploy applications and access ECR"
+              echo "IAM policy created"
+          fi
+          
+          # Create trust relationship
+          cat > /tmp/trust-relationship.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {
+                  "Federated": "${OIDC_PROVIDER_ARN}"
+                },
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "${OIDC_PROVIDER}:sub": "system:serviceaccount:${NAMESPACE}:${SERVICE_ACCOUNT_NAME}",
+                    "${OIDC_PROVIDER}:aud": "sts.amazonaws.com"
+                  }
+                }
+              }
+            ]
+          }
+          EOF
+          
+          # Create IAM role
+          ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME}"
+          if aws iam get-role --role-name $IAM_ROLE_NAME 2>/dev/null; then
+              echo "IAM role already exists"
+              aws iam update-assume-role-policy \
+                  --role-name $IAM_ROLE_NAME \
+                  --policy-document file:///tmp/trust-relationship.json
+              echo "Trust relationship updated"
+          else
+              aws iam create-role \
+                  --role-name $IAM_ROLE_NAME \
+                  --assume-role-policy-document file:///tmp/trust-relationship.json \
+                  --description "IAM role for ArgoCD to deploy applications and access ECR"
+              echo "IAM role created"
+          fi
+          
+          # Attach policy to role
+          aws iam attach-role-policy \
+              --role-name $IAM_ROLE_NAME \
+              --policy-arn $POLICY_ARN 2>/dev/null || echo "Policy already attached"
+          echo "Policy attached to role"
+          
+          # Annotate the existing ArgoCD application controller service account
+          kubectl annotate serviceaccount $SERVICE_ACCOUNT_NAME \
+            -n $NAMESPACE \
+            eks.amazonaws.com/role-arn=$ROLE_ARN \
+            --overwrite
+          
+          echo "Service Account annotated with IRSA"
+          
+          # Restart application controller to pick up new IAM role
+          echo "Restarting ArgoCD application controller to apply IRSA..."
+          kubectl rollout restart statefulset/${{ env.RELEASE_NAME }}-application-controller -n $NAMESPACE
+          
+          echo ""
+          echo "=========================================="
+          echo "IRSA Setup Complete!"
+          echo "=========================================="
+          echo "Service Account: $SERVICE_ACCOUNT_NAME"
+          echo "IAM Role: $ROLE_ARN"
+          echo "IAM Policy: $POLICY_ARN"
+          echo ""
+          echo "ArgoCD can now:"
+          echo "  - Pull/Push images from/to ECR"
+          echo "  - Deploy applications to EKS"
+          echo "  - Access AWS Secrets Manager"
+          echo "  - Access SSM Parameter Store"
+          echo "  - Access S3 buckets"
+          echo ""
+
+      - name: Setup IRSA for ArgoCD Repo Server
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "=========================================="
+          echo "Setting up IRSA for ArgoCD Repo Server"
+          echo "=========================================="
+          
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          AWS_REGION="${{ inputs.region }}"
+          NAMESPACE="${{ env.NAMESPACE }}"
+          SERVICE_ACCOUNT_NAME="argocd-repo-server"
+          IAM_ROLE_NAME="Role-ArgoCD-RepoServer"
+          IAM_POLICY_NAME="Policy-ArgoCD-RepoServer"
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          
+          # Get OIDC provider
+          OIDC_PROVIDER=$(aws eks describe-cluster --name $CLUSTER_NAME --region $AWS_REGION --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
+          OIDC_PROVIDER_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:oidc-provider/${OIDC_PROVIDER}"
+          
+          # Create IAM policy for Repo Server (Helm chart access)
+          cat > /tmp/argocd-repo-policy.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "ECRReadAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "ecr:GetAuthorizationToken",
+                  "ecr:BatchCheckLayerAvailability",
+                  "ecr:GetDownloadUrlForLayer",
+                  "ecr:BatchGetImage",
+                  "ecr:DescribeRepositories",
+                  "ecr:ListImages",
+                  "ecr:DescribeImages"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "S3HelmChartAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "s3:GetObject",
+                  "s3:ListBucket"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "SecretsManagerReadAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "secretsmanager:GetSecretValue",
+                  "secretsmanager:DescribeSecret"
+                ],
+                "Resource": "*"
+              }
+            ]
+          }
+          EOF
+          
+          # Create or update IAM policy
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          if aws iam get-policy --policy-arn $POLICY_ARN 2>/dev/null; then
+              echo "IAM policy already exists, updating..."
+              CURRENT_VERSION=$(aws iam get-policy --policy-arn $POLICY_ARN --query 'Policy.DefaultVersionId' --output text)
+              aws iam create-policy-version \
+                  --policy-arn $POLICY_ARN \
+                  --policy-document file:///tmp/argocd-repo-policy.json \
+                  --set-as-default
+              aws iam delete-policy-version \
+                  --policy-arn $POLICY_ARN \
+                  --version-id $CURRENT_VERSION 2>/dev/null || true
+          else
+              aws iam create-policy \
+                  --policy-name $IAM_POLICY_NAME \
+                  --policy-document file:///tmp/argocd-repo-policy.json \
+                  --description "Policy for ArgoCD Repo Server to access Helm charts and ECR"
+              echo "IAM policy created"
+          fi
+          
+          # Create trust relationship
+          cat > /tmp/trust-relationship-repo.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {
+                  "Federated": "${OIDC_PROVIDER_ARN}"
+                },
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "${OIDC_PROVIDER}:sub": "system:serviceaccount:${NAMESPACE}:${SERVICE_ACCOUNT_NAME}",
+                    "${OIDC_PROVIDER}:aud": "sts.amazonaws.com"
+                  }
+                }
+              }
+            ]
+          }
+          EOF
+          
+          # Create IAM role
+          ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME}"
+          if aws iam get-role --role-name $IAM_ROLE_NAME 2>/dev/null; then
+              echo "IAM role already exists"
+              aws iam update-assume-role-policy \
+                  --role-name $IAM_ROLE_NAME \
+                  --policy-document file:///tmp/trust-relationship-repo.json
+          else
+              aws iam create-role \
+                  --role-name $IAM_ROLE_NAME \
+                  --assume-role-policy-document file:///tmp/trust-relationship-repo.json \
+                  --description "IAM role for ArgoCD Repo Server to access Helm charts"
+              echo "IAM role created"
+          fi
+          
+          # Attach policy to role
+          aws iam attach-role-policy \
+              --role-name $IAM_ROLE_NAME \
+              --policy-arn $POLICY_ARN 2>/dev/null || echo "Policy already attached"
+          
+          # Annotate the repo server service account
+          kubectl annotate serviceaccount $SERVICE_ACCOUNT_NAME \
+            -n $NAMESPACE \
+            eks.amazonaws.com/role-arn=$ROLE_ARN \
+            --overwrite
+          
+          echo "Repo Server Service Account annotated with IRSA"
+          
+          # Restart repo server
+          echo "Restarting ArgoCD repo server to apply IRSA..."
+          kubectl rollout restart deployment/${{ env.RELEASE_NAME }}-repo-server -n $NAMESPACE
+          
+          echo ""
+          echo "Repo Server IRSA Setup Complete!"
+          echo "Service Account: $SERVICE_ACCOUNT_NAME"
+          echo "IAM Role: $ROLE_ARN"
+          echo ""
+
+      - name: Create ArgoCD Image Updater Service Account with IRSA
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "=========================================="
+          echo "Setting up IRSA for ArgoCD Image Updater (Optional)"
+          echo "=========================================="
+          
+          CLUSTER_NAME="${{ inputs.cluster_name }}"
+          AWS_REGION="${{ inputs.region }}"
+          NAMESPACE="${{ env.NAMESPACE }}"
+          SERVICE_ACCOUNT_NAME="argocd-image-updater"
+          IAM_ROLE_NAME="Role-ArgoCD-ImageUpdater"
+          IAM_POLICY_NAME="Policy-ArgoCD-ImageUpdater"
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          
+          # Get OIDC provider
+          OIDC_PROVIDER=$(aws eks describe-cluster --name $CLUSTER_NAME --region $AWS_REGION --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
+          OIDC_PROVIDER_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:oidc-provider/${OIDC_PROVIDER}"
+          
+          # Create IAM policy for Image Updater
+          cat > /tmp/argocd-image-updater-policy.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "ECRImageAccess",
+                "Effect": "Allow",
+                "Action": [
+                  "ecr:GetAuthorizationToken",
+                  "ecr:BatchCheckLayerAvailability",
+                  "ecr:GetDownloadUrlForLayer",
+                  "ecr:BatchGetImage",
+                  "ecr:DescribeRepositories",
+                  "ecr:ListImages",
+                  "ecr:DescribeImages",
+                  "ecr:DescribeImageScanFindings"
+                ],
+                "Resource": "*"
+              }
+            ]
+          }
+          EOF
+          
+          # Create or update IAM policy
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          if aws iam get-policy --policy-arn $POLICY_ARN 2>/dev/null; then
+              echo "IAM policy already exists, updating..."
+              CURRENT_VERSION=$(aws iam get-policy --policy-arn $POLICY_ARN --query 'Policy.DefaultVersionId' --output text)
+              aws iam create-policy-version \
+                  --policy-arn $POLICY_ARN \
+                  --policy-document file:///tmp/argocd-image-updater-policy.json \
+                  --set-as-default
+              aws iam delete-policy-version \
+                  --policy-arn $POLICY_ARN \
+                  --version-id $CURRENT_VERSION 2>/dev/null || true
+          else
+              aws iam create-policy \
+                  --policy-name $IAM_POLICY_NAME \
+                  --policy-document file:///tmp/argocd-image-updater-policy.json \
+                  --description "Policy for ArgoCD Image Updater to check ECR for new images"
+              echo "IAM policy created"
+          fi
+          
+          # Create trust relationship
+          cat > /tmp/trust-relationship-updater.json <<EOF
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {
+                  "Federated": "${OIDC_PROVIDER_ARN}"
+                },
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "${OIDC_PROVIDER}:sub": "system:serviceaccount:${NAMESPACE}:${SERVICE_ACCOUNT_NAME}",
+                    "${OIDC_PROVIDER}:aud": "sts.amazonaws.com"
+                  }
+                }
+              }
+            ]
+          }
+          EOF
+          
+          # Create IAM role
+          ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME}"
+          if aws iam get-role --role-name $IAM_ROLE_NAME 2>/dev/null; then
+              echo "IAM role already exists"
+              aws iam update-assume-role-policy \
+                  --role-name $IAM_ROLE_NAME \
+                  --policy-document file:///tmp/trust-relationship-updater.json
+          else
+              aws iam create-role \
+                  --role-name $IAM_ROLE_NAME \
+                  --assume-role-policy-document file:///tmp/trust-relationship-updater.json \
+                  --description "IAM role for ArgoCD Image Updater to monitor ECR"
+              echo "IAM role created"
+          fi
+          
+          # Attach policy to role
+          aws iam attach-role-policy \
+              --role-name $IAM_ROLE_NAME \
+              --policy-arn $POLICY_ARN 2>/dev/null || echo "Policy already attached"
+          
+          # Create service account for image updater
+          cat <<EOF | kubectl apply -f -
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: $SERVICE_ACCOUNT_NAME
+            namespace: $NAMESPACE
+            annotations:
+              eks.amazonaws.com/role-arn: $ROLE_ARN
+          EOF
+          
+          echo ""
+          echo "Image Updater IRSA Setup Complete!"
+          echo "Service Account: $SERVICE_ACCOUNT_NAME"
+          echo "IAM Role: $ROLE_ARN"
+          echo ""
+          echo "Note: Install ArgoCD Image Updater separately if needed"
+          echo ""
+
+      - name: Destroy ArgoCD
+        if: inputs.action == 'Destroy_ArgoCD'
+        continue-on-error: true
+        run: |
+          echo "Uninstalling ArgoCD..."
+          helm uninstall ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }}
+          echo "ArgoCD uninstalled"
+
+      - name: Cleanup IRSA Resources
+        if: inputs.action == 'Destroy_ArgoCD'
+        continue-on-error: true
+        run: |
+          echo "Cleaning up IRSA resources..."
+          
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          
+          # Cleanup Application Controller IRSA
+          IAM_ROLE_NAME="Role-ArgoCD-Deployment"
+          IAM_POLICY_NAME="Policy-ArgoCD-Deployment"
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          
+          echo "Cleaning up Application Controller IRSA..."
+          aws iam detach-role-policy \
+            --role-name $IAM_ROLE_NAME \
+            --policy-arn $POLICY_ARN 2>/dev/null || true
+          aws iam delete-role --role-name $IAM_ROLE_NAME 2>/dev/null || true
+          aws iam delete-policy --policy-arn $POLICY_ARN 2>/dev/null || true
+          echo "Application Controller IRSA cleaned up"
+          
+          # Cleanup Repo Server IRSA
+          IAM_ROLE_NAME="Role-ArgoCD-RepoServer"
+          IAM_POLICY_NAME="Policy-ArgoCD-RepoServer"
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          
+          echo "Cleaning up Repo Server IRSA..."
+          aws iam detach-role-policy \
+            --role-name $IAM_ROLE_NAME \
+            --policy-arn $POLICY_ARN 2>/dev/null || true
+          aws iam delete-role --role-name $IAM_ROLE_NAME 2>/dev/null || true
+          aws iam delete-policy --policy-arn $POLICY_ARN 2>/dev/null || true
+          echo "Repo Server IRSA cleaned up"
+          
+          # Cleanup Image Updater IRSA
+          IAM_ROLE_NAME="Role-ArgoCD-ImageUpdater"
+          IAM_POLICY_NAME="Policy-ArgoCD-ImageUpdater"
+          POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}"
+          
+          echo "Cleaning up Image Updater IRSA..."
+          aws iam detach-role-policy \
+            --role-name $IAM_ROLE_NAME \
+            --policy-arn $POLICY_ARN 2>/dev/null || true
+          aws iam delete-role --role-name $IAM_ROLE_NAME 2>/dev/null || true
+          aws iam delete-policy --policy-arn $POLICY_ARN 2>/dev/null || true
+          echo "Image Updater IRSA cleaned up"
+          
+          echo "All IRSA resources cleaned up"
+
+      - name: Delete Namespace
+        if: inputs.action == 'Destroy_ArgoCD'
+        continue-on-error: true
+        run: |
+          echo "Deleting namespace ${{ env.NAMESPACE }}..."
+          kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
+          echo "Namespace deleted"
+
+      - name: Verify Deployment
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo "ArgoCD Deployment Status"
+          echo ""
+          kubectl get all -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "Services:"
+          kubectl get svc -n ${{ env.NAMESPACE }}
+          echo ""
+          echo "Pods:"
+          kubectl get pods -n ${{ env.NAMESPACE }} -o wide
+
+      - name: ArgoCD Access Instructions
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          echo ""
+          echo "=========================================="
+          echo "ArgoCD Access Instructions"
+          echo "=========================================="
+          echo ""
+          echo "## ArgoCD Admin Credentials:"
+          echo "Username: admin"
+          echo "Password: ${{ steps.password.outputs.admin_password }}"
+          echo ""
+          echo "## Open port-forward:"
+          echo "kubectl port-forward -n argocd svc/argocd-server 8080:443"
+          echo ""
+          echo "## Access ArgoCD UI in browser:"
+          echo "https://localhost:8080"
+          echo ""
+          echo "## Login with ArgoCD CLI:"
+          echo "argocd login localhost:8080 --username admin --password '${{ steps.password.outputs.admin_password }}' --insecure"
+          echo ""
+          echo "## Get current context:"
+          echo "argocd context"
+          echo ""
+          echo "## List applications:"
+          echo "argocd app list"
+          echo ""
+          echo "=========================================="
+
+      - name: Deployment Summary
+        if: inputs.action == 'Deploy_ArgoCD'
+        run: |
+          AWS_ACCOUNT_ID="${{ steps.account.outputs.account_id }}"
+          
+          echo "### ArgoCD Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Namespace:** \`${{ env.NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Service Type:** \`ClusterIP\` (No LoadBalancer costs!)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Components Deployed" >> $GITHUB_STEP_SUMMARY
+          echo "- **ArgoCD Server** (Deployment)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Application Controller** (StatefulSet) with IRSA" >> $GITHUB_STEP_SUMMARY
+          echo "- **Repo Server** (Deployment) with IRSA" >> $GITHUB_STEP_SUMMARY
+          echo "- **Dex Server** (Deployment)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Redis** (Deployment)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### IAM Roles Created (IRSA)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Role-ArgoCD-Deployment** - Application Controller" >> $GITHUB_STEP_SUMMARY
+          echo "  - ECR full access (pull/push images)" >> $GITHUB_STEP_SUMMARY
+          echo "  - EKS read access" >> $GITHUB_STEP_SUMMARY
+          echo "  - Secrets Manager access" >> $GITHUB_STEP_SUMMARY
+          echo "  - SSM Parameter Store access" >> $GITHUB_STEP_SUMMARY
+          echo "  - S3 access" >> $GITHUB_STEP_SUMMARY
+          echo "- **Role-ArgoCD-RepoServer** - Repo Server" >> $GITHUB_STEP_SUMMARY
+          echo "  - ECR read access (pull images)" >> $GITHUB_STEP_SUMMARY
+          echo "  - S3 Helm chart access" >> $GITHUB_STEP_SUMMARY
+          echo "  - Secrets Manager read access" >> $GITHUB_STEP_SUMMARY
+          echo "- **Role-ArgoCD-ImageUpdater** - Image Updater (optional)" >> $GITHUB_STEP_SUMMARY
+          echo "  - ECR read access (monitor new images)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Access Instructions" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Admin Credentials:" >> $GITHUB_STEP_SUMMARY
+          echo "- **Username:** \`admin\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Password:** \`${{ steps.password.outputs.admin_password }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Open port-forward:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "kubectl port-forward -n argocd svc/argocd-server 8080:443" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Access ArgoCD UI in browser:" >> $GITHUB_STEP_SUMMARY
+          echo "[https://localhost:8080](https://localhost:8080)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "> **Note:** Accept the self-signed certificate warning in your browser" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### ArgoCD CLI Commands:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "# Install ArgoCD CLI (if not already installed)" >> $GITHUB_STEP_SUMMARY
+          echo "curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64" >> $GITHUB_STEP_SUMMARY
+          echo "chmod +x argocd" >> $GITHUB_STEP_SUMMARY
+          echo "sudo mv argocd /usr/local/bin/" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# Login to ArgoCD" >> $GITHUB_STEP_SUMMARY
+          echo "argocd login localhost:8080 --username admin --password '${{ steps.password.outputs.admin_password }}' --insecure" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# List applications" >> $GITHUB_STEP_SUMMARY
+          echo "argocd app list" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Destroy Summary
+        if: inputs.action == 'Destroy_ArgoCD'
+        run: |
+          echo "### ArgoCD Destroyed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "ArgoCD has been removed from the cluster." >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore Original CIDRs
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f /tmp/original_cidrs.json ]; then
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            aws eks update-cluster-config \
+              --name ${{ inputs.cluster_name }} \
+              --region ${{ inputs.region }} \
+              --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
+            echo "CIDRs restored"
+          fi

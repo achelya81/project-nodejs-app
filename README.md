@@ -62,6 +62,16 @@ ID: github-token (must match exactly!)
 Description: GitHub Personal Access Token
 Click Create
 
+
+Deploy MySQL from Kubernetes-Helm:
+argocd app create mysql \
+  --repo https://github.com/YOUR_ORG/YOUR_REPO.git \
+  --path Kubernetes-Helm/mysql \
+  --dest-server https://kubernetes.default.svc \
+  --dest-namespace nodejs \
+  --sync-policy automated
+
+
 ```vbnet
                    VPC: 10.0.0.0/16
   ┌────────────────────────────────────────────┐
