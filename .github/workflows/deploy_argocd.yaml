@@ -154,15 +154,25 @@ jobs:
           # Hash the password for ArgoCD (bcrypt)
           HASHED_PASSWORD=$(htpasswd -nbBC 10 "" "$ADMIN_PASSWORD" | tr -d ':\n' | sed 's/$2y/$2a/')
           
+          # Debug: Show hash details
+          echo "Hash length: ${#HASHED_PASSWORD}"
+          echo "Hash preview: ${HASHED_PASSWORD:0:20}..."
+          
           # Verify hash format
-          if [[ ! $HASHED_PASSWORD =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
+          if [[ ! "$HASHED_PASSWORD" =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
             echo "ERROR: Invalid bcrypt hash generated!"
             echo "Hash: $HASHED_PASSWORD"
             exit 1
           fi
           
-          echo "admin_password=$ADMIN_PASSWORD" >> $GITHUB_OUTPUT
-          echo "hashed_password=$HASHED_PASSWORD" >> $GITHUB_OUTPUT
+          # Use EOF delimiter to avoid issues with special characters
+          {
+            echo "admin_password=$ADMIN_PASSWORD"
+            echo "hashed_password<<EOF"
+            echo "$HASHED_PASSWORD"
+            echo "EOF"
+          } >> $GITHUB_OUTPUT
+          
           echo "Password prepared and verified"
 
       - name: Check Cluster Capacity
@@ -250,6 +260,8 @@ jobs:
 
       - name: Set ArgoCD Admin Password
         if: inputs.action == 'Deploy_ArgoCD'
+        env:
+          BCRYPT_HASH: ${{ steps.password.outputs.hashed_password }}
         run: |
           echo "Setting ArgoCD admin password in secret..."
           
@@ -264,33 +276,45 @@ jobs:
             sleep 2
           done
           
-          # Get the bcrypt hash
-          HASHED_PASSWORD="${{ steps.password.outputs.hashed_password }}"
+          # Get the bcrypt hash from environment variable (safer than direct substitution)
+          HASHED_PASSWORD="$BCRYPT_HASH"
+          
+          # Debug: Show hash length
+          echo "Hash length: ${#HASHED_PASSWORD}"
           
           # Verify hash format
           echo "Verifying hash format..."
-          if [[ ! $HASHED_PASSWORD =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
+          if [[ ! "$HASHED_PASSWORD" =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
             echo "ERROR: Invalid bcrypt hash!"
-            echo "Hash: $HASHED_PASSWORD"
+            echo "Hash (first 20 chars): ${HASHED_PASSWORD:0:20}"
+            echo "Full hash: $HASHED_PASSWORD"
             exit 1
           fi
-          echo "Hash format is valid: ${HASHED_PASSWORD:0:10}..."
+          echo "Hash format is valid: ${HASHED_PASSWORD:0:15}..."
+          
+          # Create a temporary file with the hash to avoid shell interpretation issues
+          echo -n "$HASHED_PASSWORD" > /tmp/hash.txt
+          ENCODED_HASH=$(cat /tmp/hash.txt | base64 -w0)
+          rm /tmp/hash.txt
           
           # Update the secret with proper base64 encoding
           echo "Updating argocd-secret with admin password..."
           kubectl patch secret argocd-secret -n ${{ env.NAMESPACE }} \
-            -p "{\"data\":{\"admin.password\":\"$(echo -n "$HASHED_PASSWORD" | base64 -w0)\"}}"
+            --type='json' \
+            -p="[{\"op\":\"replace\",\"path\":\"/data/admin.password\",\"value\":\"$ENCODED_HASH\"}]"
           
           # Verify the update
           echo ""
           echo "Verifying password hash in secret..."
           STORED_HASH=$(kubectl get secret argocd-secret -n ${{ env.NAMESPACE }} -o jsonpath="{.data.admin\.password}" | base64 --decode)
           
-          if [[ $STORED_HASH =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
-            echo "Password hash verified successfully: ${STORED_HASH:0:10}..."
+          echo "Stored hash length: ${#STORED_HASH}"
+          
+          if [[ "$STORED_HASH" =~ ^\$2[ab]\$[0-9]{2}\$ ]]; then
+            echo "Password hash verified successfully: ${STORED_HASH:0:15}..."
           else
             echo "ERROR: Password hash verification failed!"
-            echo "Stored hash: $STORED_HASH"
+            echo "Stored hash (first 20 chars): ${STORED_HASH:0:20}"
             exit 1
           fi
           
