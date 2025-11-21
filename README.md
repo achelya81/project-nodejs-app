@@ -1,206 +1,126 @@
-# Node.js Nyan Cat Application - Cloud-Native Deployment
+# Node.js Application - Cloud-Native Deployment
 
 ## Project Overview
+This project demonstrates a complete cloud-native deployment of a Node.js Nyan Cat application on AWS EKS using modern DevOps practices. The application consists of a three-tier architecture with a MySQL database, Node.js API backend, and a web frontend, all containerized and deployed using Kubernetes. The infrastructure is provisioned using Terraform, with multiple deployment options including GitHub Actions CI/CD, Jenkins pipelines, and GitOps with ArgoCD. The project showcases best practices for container orchestration, infrastructure as code, automated testing, security scanning, and continuous deployment in a production-ready environment.
 
-This project demonstrates a complete cloud-native deployment of a Node.js Nyan Cat application on AWS EKS (Elastic Kubernetes Service) using modern DevOps practices. The application consists of a three-tier architecture with a MySQL database, Node.js API backend, and a web frontend, all containerized and deployed using Kubernetes. The infrastructure is provisioned using Terraform, with multiple deployment options including GitHub Actions CI/CD, Jenkins pipelines, and GitOps with ArgoCD. The project showcases best practices for container orchestration, infrastructure as code, automated testing, security scanning, and continuous deployment in a production-ready environment.
 
 ## Main Project Components
 
 ### 1. **Application Services** (`Kubernetes-Helm/`)
-The core application is split into three microservices, each packaged as a Helm chart for easy deployment and management. The **MySQL** service provides persistent data storage using StatefulSets with EBS volumes, ensuring data durability across pod restarts. The **API** service is a Node.js backend that connects to MySQL and exposes RESTful endpoints, configured with Horizontal Pod Autoscaling (HPA) to handle variable loads. The **Web** service is a Node.js frontend that communicates with the API service and serves the Nyan Cat interface to users. All services include health checks, resource limits, and are designed to run in the `nodejs` namespace with proper service discovery.
+Three-tier microservices architecture deployed via Helm charts:
+- **MySQL** - StatefulSet with EBS persistent storage (1Gi gp3), ClusterIP service on port 3306
+- **API** - Node.js backend Deployment with HPA (1-5 replicas, 50% CPU/80% memory targets), connects to MySQL
+- **Web** - Node.js frontend Deployment with HPA (1-5 replicas), communicates with API service
+- All services run in `nodejs` namespace with resource limits (64-128Mi memory, 100-250m CPU)
 
 ### 2. **Infrastructure as Code** (`Terraform/`)
-Terraform modules provision and manage the entire AWS infrastructure required for the application. The **cluster** module creates an EKS cluster with managed node groups, VPC networking, security groups, and IAM roles with OIDC provider for service account authentication. The **backend-bucket** module sets up S3 buckets for storing Terraform state with versioning and encryption enabled. The **github-oidc-policy** module configures GitHub Actions OIDC authentication, allowing workflows to assume IAM roles without storing AWS credentials. Additional modules handle EBS CSI driver setup, storage classes, and Helm deployments, providing a complete infrastructure foundation.
+Terraform modules for AWS EKS infrastructure:
+- **cluster** - EKS 1.28+ with managed node groups, VPC, security groups, OIDC provider, IAM roles
+- **backend-bucket** - S3 bucket for Terraform state with versioning and AES256 encryption
+- **github-oidc-policy** - GitHub Actions OIDC trust policy for Role-GitHubActionsTerraformEKSInfra
+- **modules/iam-roles** - EKS cluster role, node role, EBS CSI driver role, ALB controller role
+- **modules/helm** - Reusable Helm deployment module for application charts
 
 ### 3. **CI/CD Pipelines** (`.github/workflows/`)
-GitHub Actions workflows automate the entire software delivery lifecycle from code commit to production deployment. The **image build workflows** (`create_api.yaml`, `create_web.yaml`) build Docker images, run comprehensive tests (lint, unit, integration, security), scan for vulnerabilities, and push to AWS ECR with semantic versioning. The **cluster management workflows** (`create_cluster.yaml`, `destroy_cluster.yaml`) provision and tear down EKS infrastructure using Terraform with proper state management. The **application deployment workflows** (`deploy_application.yaml`) deploy the full stack to Kubernetes using Helm, including MySQL with persistent storage, API and Web services with autoscaling, and comprehensive health checks.
+GitHub Actions workflows with OIDC authentication:
+- **setup_github_oidc.yaml** - Configure GitHub OIDC provider and create Role-GitHubActionsTerraformEKSInfra for workflow authentication
+- **create_buckets.yaml** - Create S3 bucket for Terraform state storage with versioning and encryption
+- **create_clusters.yaml** - Provision EKS cluster with Terraform including VPC, node groups, IAM roles, and OIDC provider
+- **deploy_applications.yaml** - Deploy full stack (MySQL, API, Web) with Metrics Server, EBS CSI driver, and HPA configuration
+- **deploy_argocd.yaml** - Deploy ArgoCD with Helm including IRSA roles for ECR access and automated password configuration
+- **deploy_jenkins.yaml** - Deploy Jenkins with Helm including persistent storage, RBAC, and Kaniko IRSA for ECR builds
 
 ### 4. **GitOps with ArgoCD** (`ArgoCD/`)
-ArgoCD provides declarative GitOps continuous delivery for Kubernetes applications, automatically syncing cluster state with Git repository definitions. The **application manifests** (`api_app.yaml`, `web_app.yaml`, `mysql_app.yaml`) define each service's deployment configuration, including Helm values, resource limits, and sync policies. The **App of Apps pattern** (`nodejs-app-stack.yaml`) manages all three services as a single unit, enabling coordinated deployments and rollbacks. ArgoCD is configured with IRSA (IAM Roles for Service Accounts) for ECR access, automated sync policies for continuous deployment, and self-healing capabilities to maintain desired state.
+Declarative application deployment with automated sync:
+- **api_app.yaml / web_app.yaml / mysql_app.yaml** - ArgoCD Application manifests with Helm values and sync policies
+- **nodejs-app-stack.yaml** - App of Apps pattern managing all three services
+- IRSA roles: Role-ArgoCD-Deployment (ECR/EKS/S3), Role-ArgoCD-RepoServer (ECR read), Role-ArgoCD-ImageUpdater (ECR monitoring)
+- Auto-sync, self-heal, and prune enabled for continuous deployment
 
 ### 5. **Jenkins CI/CD** (`Jenkins-Deployment/`)
-Jenkins provides an alternative CI/CD platform with a comprehensive pipeline for building, testing, and deploying applications. The **Jenkinsfile** defines a multi-stage pipeline including code checkout, Docker image building with Kaniko (rootless container builds), image scanning, Kubernetes deployment, and automated testing. Jenkins is deployed on EKS using Helm with persistent storage, RBAC configuration for cluster access, and IRSA for ECR authentication. The deployment includes Jenkins agents for distributed builds, integration with GitHub webhooks for automated triggers, and a web UI for pipeline visualization and management.
+Alternative CI/CD platform with Kaniko builds:
+- **Jenkinsfile** - Multi-stage pipeline: checkout → Kaniko build → ECR push → kubectl deploy → test
+- Deployed via Helm chart with 5Gi persistent storage (jenkins-storageclass)
+- RBAC: jenkins-cd ClusterRole with full namespace access
+- IRSA: Role-JenkinsKanikopushECR for ECR authentication
+---
+
+
+
+# Setup Instructions:
+
+## 1. Configure AWS IAM User and Keys
+You need an AWS user that GitHub Actions can use to deploy infrastructure.
+
+1. Go to **AWS Console → IAM → Users → Add user**  
+   - User name: `user-devops`  or any you like
+   - Enable: **Programmatic access**  
+
+2. Attach permissions (choose either full access or least privilege):  
+   - `AmazonS3FullAccess` → needed for Terraform state in S3  
+   - `AdministratorAccess` → full control for EC2, VPC, IAM  
+     *(or create your own least-privilege policy for tighter security)*  
+
+3. After creation, download the credentials file (`.csv`) or just copy from AWS.  
+   It contains:  
+   - `AWS_ACCESS_KEY_ID`  
+   - `AWS_SECRET_ACCESS_KEY`
+
+4. Store these in GitHub as secrets:  
+   - Go to **GitHub → Your Organization → Settings → Secrets and variables → Actions**  
+   - Add two **organization secrets** (or repo-level if you prefer):  
+     - `AWS_ACCESS_KEY_ID_DEV` → paste the access key  
+     - `AWS_SECRET_ACCESS_KEY_DEV` → paste the secret key  
 
 ---
 
-## Prerequisites
+## 2. Configure GitHub Token for Private Repository Access
+If your workflows in a **public repo** need to use a **private repo**, configure a token.
 
-### Required Tools
+1. **Generate a token**  
+   - Go to **GitHub → Organization → Settings → Developer settings → Personal access tokens → Fine-grained tokens**  
+   - Click **Generate new token**  
+   - Under "Resource owner", select your organization  
+   - Limit access only to the private repo(s) you want  
 
-Install the following tools before deploying the application:
+2. **Set required permissions**  
+   - Repository → **Contents: Read** (mandatory to clone)  
+   - Repository → **Metadata: Read** (auto-enabled)  
+   - *(Optional)* Contents: **Read & Write** if workflows need push/write  
+   - Admin access is **not required**  
+
+3. **Save the token as a GitHub secret**  
+   - Go to **Org → Settings → Secrets and variables → Actions → New organization secret**  
+   - Name it: `PRIVATE_REPO_TOKEN`  
+   - Paste the token value  
+   - Assign to all repositories or only the one hosting workflows  
+
+---
+
+
+
+## 4.  **Configure GitHub Secrets**
+
+Go to your repo(with project) **Settings → Secrets and variables → Actions** and add:
+
+- `AWS_ACCOUNT_ID` - Your AWS Account ID 
+- `AWS_ACCESS_KEY_ID` -  From IAM user creation on AWS
+- `AWS_SECRET_ACCESS_KEY` - From IAM user creation 
+- `DOCKERHUB_USERNAME` - Your Docker Hub account 
+- `DOCKERHUB_TOKEN` - Docker Hub → Account Settings → Security 
+
+
+
+
+## 5.  Bastion VM on AWS(optional) - Install the following tools before deploying the application:
+
+### Deploy Ubuntu 22 VM 'Bastion' on your default VPC, and in security group open ports 22, 80 and 8080.  Install on VM next applications(optional):
 
 #### 1. **AWS CLI** (v2.x or later)
-```bash
-# Linux/macOS
-curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-unzip awscliv2.zip
-sudo ./aws/install
-
-# Windows (PowerShell)
-msiexec.exe /i https://awscli.amazonaws.com/AWSCLIV2.msi
-
-# Verify installation
-aws --version
-
-# Configure AWS credentials
-aws configure
-```
-
 #### 2. **kubectl** (v1.28 or later)
-```bash
-# Linux
-curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-chmod +x kubectl
-sudo mv kubectl /usr/local/bin/
-
-# macOS
-brew install kubectl
-
-# Windows (PowerShell)
-choco install kubernetes-cli
-
-# Verify installation
-kubectl version --client
-```
-
 #### 3. **Terraform** (v1.6.0 or later)
-```bash
-# Linux
-wget https://releases.hashicorp.com/terraform/1.6.0/terraform_1.6.0_linux_amd64.zip
-unzip terraform_1.6.0_linux_amd64.zip
-sudo mv terraform /usr/local/bin/
-
-# macOS
-brew install terraform
-
-# Windows (PowerShell)
-choco install terraform
-
-# Verify installation
-terraform version
-```
-
 #### 4. **Helm** (v3.12 or later)
-```bash
-# Linux/macOS
-curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-
-# Windows (PowerShell)
-choco install kubernetes-helm
-
-# Verify installation
-helm version
-```
-
 #### 5. **Docker** (v24.x or later)
-```bash
-# Linux (Ubuntu/Debian)
-curl -fsSL https://get.docker.com -o get-docker.sh
-sudo sh get-docker.sh
-sudo usermod -aG docker $USER
-
-# macOS
-# Download Docker Desktop from https://www.docker.com/products/docker-desktop
-
-# Windows
-# Download Docker Desktop from https://www.docker.com/products/docker-desktop
-
-# Verify installation
-docker --version
-```
-
-#### 6. **ArgoCD CLI** (Optional, for GitOps)
-```bash
-# Linux
-curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
-chmod +x argocd
-sudo mv argocd /usr/local/bin/
-
-# macOS
-brew install argocd
-
-# Windows (PowerShell)
-$url = "https://github.com/argoproj/argo-cd/releases/latest/download/argocd-windows-amd64.exe"
-$output = "$env:USERPROFILE\argocd.exe"
-Invoke-WebRequest -Uri $url -OutFile $output
-
-# Verify installation
-argocd version --client
-```
-
-### AWS Account Setup
-
-#### 1. **Create AWS Account**
-- Sign up at https://aws.amazon.com/
-- Verify email and set up billing
-
-#### 2. **Create IAM User for Terraform**
-```bash
-# Create IAM user with AdministratorAccess (for initial setup)
-aws iam create-user --user-name terraform-user
-
-# Attach admin policy
-aws iam attach-user-policy \
-  --user-name terraform-user \
-  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
-
-# Create access keys
-aws iam create-access-key --user-name terraform-user
-
-# Save the AccessKeyId and SecretAccessKey
-```
-
-#### 3. **Configure AWS Credentials**
-```bash
-# Set up AWS profile
-aws configure --profile terraform
-# Enter: Access Key ID
-# Enter: Secret Access Key
-# Enter: Default region (e.g., us-east-1)
-# Enter: Default output format (json)
-
-# Verify configuration
-aws sts get-caller-identity --profile terraform
-```
-
-### GitHub Repository Setup
-
-#### 1. **Fork/Clone Repository**
-```bash
-# Clone the repository
-git clone https://github.com/K8-Team/project-nodejs-app.git
-cd project-nodejs-app
-```
-
-#### 2. **Configure GitHub Secrets**
-
-Go to **Settings → Secrets and variables → Actions** and add:
-
-| Secret Name | Description | How to Get |
-|-------------|-------------|------------|
-| `AWS_ACCOUNT_ID` | Your AWS Account ID | `aws sts get-caller-identity --query Account --output text` |
-| `AWS_ACCESS_KEY_ID` | AWS Access Key | From IAM user creation |
-| `AWS_SECRET_ACCESS_KEY` | AWS Secret Key | From IAM user creation |
-| `DOCKERHUB_USERNAME` | Docker Hub username | Your Docker Hub account |
-| `DOCKERHUB_TOKEN` | Docker Hub access token | Docker Hub → Account Settings → Security |
-
-#### 3. **Update Repository URLs**
-
-Update the repository URL in ArgoCD manifests:
-```bash
-# Edit these files and replace with your repository URL:
-# - ArgoCD/api_app.yaml
-# - ArgoCD/web_app.yaml
-# - ArgoCD/mysql_app.yaml
-# - ArgoCD/nodejs-app-stack.yaml
-
-# Find and replace
-sed -i 's|https://github.com/K8-Team/project-nodejs-app.git|https://github.com/YOUR_USERNAME/project-nodejs-app.git|g' ArgoCD/*.yaml
-```
-
-
-
-
 
 
 
@@ -280,3 +200,33 @@ helm install web ./Kubernetes-Helm/web \
   --set deployment.image.tag=latest
 ```
 
+
+
+
+## IAM Roles and Kubernetes Roles
+
+### AWS IAM Roles
+
+**Role-GitHubActionsTerraformEKSInfra** - Allows GitHub Actions workflows to authenticate with AWS and manage EKS infrastructure.
+
+**Role-cluster-role-{cluster_name}** - Provides permissions for the EKS control plane to manage AWS resources.
+
+**Role-node-group-role-{cluster_name}** - Grants EC2 instances in EKS node groups permissions to join the cluster.
+
+**Role-aws-load-balancer-controller-{cluster_name}** - Enables the AWS Load Balancer Controller to create and manage load balancers.
+
+**Role-CSIdriverECRtoEBS** - Allows the EBS CSI driver to create and manage EBS volumes for persistent storage.
+
+**Role-JenkinsKanikopushECR** - Grants Jenkins Kaniko pods permission to build and push Docker images to ECR.
+
+**Role-ArgoCD-Deployment** - Provides ArgoCD Application Controller with access to ECR, EKS, Secrets Manager, and S3.
+
+**Role-ArgoCD-RepoServer** - Allows ArgoCD Repo Server to pull images from ECR and access Helm charts.
+
+**Role-ArgoCD-ImageUpdater** - Enables ArgoCD Image Updater to monitor ECR for new image tags.
+
+### Kubernetes RBAC Roles
+
+**jenkins-cd-role** - Grants Jenkins service account cluster-wide permissions to deploy applications.
+
+**argocd-manager-role** - Provides ArgoCD service account with full cluster access to manage resources.
