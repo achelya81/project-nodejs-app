@@ -106,7 +106,7 @@ jobs:
           echo "AWS Authentication via OIDC"
           echo "=========================================="
           echo ""
-          echo "✅ Successfully authenticated using OIDC"
+          echo "Successfully authenticated using OIDC"
           echo ""
           aws sts get-caller-identity
           echo ""
@@ -139,7 +139,7 @@ jobs:
         run: |
           echo "Cleaning Terraform cache and state..."
           rm -rf .terraform .terraform.lock.hcl
-          echo "✅ Cache cleaned"
+          echo "Cache cleaned"
 
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
@@ -153,7 +153,7 @@ jobs:
             -backend-config="bucket=${{ inputs.bucket_name }}" \
             -backend-config="key=cluster-${{ inputs.cluster_name }}/terraform.tfstate" \
             -backend-config="region=${{ inputs.region }}"
-          echo "✅ Backend initialized successfully with S3 native state locking!"
+          echo "Backend initialized successfully with S3 native state locking!"
 
       - name: Clean Duplicate State Resources
         if: inputs.action == 'Create_VPC_EKS'
@@ -164,7 +164,7 @@ jobs:
           terraform state rm 'module.iam_roles_basic.aws_iam_role.eks_cluster' 2>/dev/null || echo "✓ No duplicate eks_cluster"
           terraform state rm 'module.iam_roles_basic.aws_iam_role.eks_nodes' 2>/dev/null || echo "✓ No duplicate eks_nodes"
           terraform state rm 'module.iam_roles_basic.aws_iam_policy.secrets_manager_policy' 2>/dev/null || echo "✓ No duplicate secrets_manager_policy"
-          echo "✅ State cleaned"
+          echo "State cleaned"
 
       - name: Import Existing IAM Resources
         if: inputs.action == 'Create_VPC_EKS'
@@ -283,11 +283,11 @@ jobs:
         run: |
           echo "Verifying state file was saved to S3..."
           if aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate; then
-            echo "✅ State file confirmed in S3: s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate"
+            echo "State file confirmed in S3: s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate"
             STATE_SIZE=$(aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate --summarize | grep "Total Size" | awk '{print $3}')
             echo "State file size: $STATE_SIZE bytes"
           else
-            echo "⚠️ WARNING: State file not found in S3!"
+            echo "WARNING: State file not found in S3!"
             exit 1
           fi
 
@@ -305,7 +305,7 @@ jobs:
           
           if aws s3 ls s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate; then
             echo ""
-            echo "✅ State file found in S3"
+            echo "State file found in S3"
             
             # Show state file details
             STATE_INFO=$(aws s3api head-object --bucket ${{ inputs.bucket_name }} --key cluster-${{ inputs.cluster_name }}/terraform.tfstate 2>/dev/null || echo "")
@@ -328,7 +328,7 @@ jobs:
             echo "State file is valid. Proceeding with destroy..."
           else
             echo ""
-            echo "⚠️ WARNING: No state file found in S3!"
+            echo "WARNING: No state file found in S3!"
             echo "Location: s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate"
             echo ""
             echo "This means either:"
@@ -366,7 +366,7 @@ jobs:
           
           echo ""
           echo "=========================================="
-          echo "✅ Infrastructure destroyed successfully!"
+          echo "Infrastructure destroyed successfully!"
           echo "=========================================="
 
       - name: Verify State File After Destroy
@@ -382,13 +382,13 @@ jobs:
             RESOURCE_COUNT=$(cat /tmp/terraform.tfstate.final.json | grep -o '"type":' | wc -l)
             
             if [ "$RESOURCE_COUNT" -eq 0 ]; then
-              echo "✅ State file exists but contains no resources (clean destroy)"
+              echo "State file exists but contains no resources (clean destroy)"
             else
-              echo "⚠️ WARNING: State file still contains $RESOURCE_COUNT resources"
+              echo "WARNING: State file still contains $RESOURCE_COUNT resources"
               echo "Some resources may not have been destroyed properly"
             fi
           else
-            echo "⚠️ State file was removed (this is unusual but may be intentional)"
+            echo "State file was removed (this is unusual but may be intentional)"
           fi
 
       - name: Configure kubectl
@@ -398,21 +398,21 @@ jobs:
           aws eks update-kubeconfig \
             --region ${{ inputs.region }} \
             --name ${{ inputs.cluster_name }}
-          echo "⚠️ Note: kubectl commands may fail if GitHub Actions runner IP is not in the allowed list"
+          echo "Note: kubectl commands may fail if GitHub Actions runner IP is not in the allowed list"
 
       - name: Verify Cluster
         if: inputs.action == 'Create_VPC_EKS'
         continue-on-error: true
         run: |
           echo "Attempting to verify cluster (may timeout if IP restrictions are enabled)..."
-          kubectl get nodes --request-timeout=10s || echo "⚠️ Cannot connect - cluster is IP restricted (this is expected and secure)"
-          kubectl get pods --all-namespaces --request-timeout=10s || echo "⚠️ Cannot connect - cluster is IP restricted (this is expected and secure)"
+          kubectl get nodes --request-timeout=10s || echo "Cannot connect - cluster is IP restricted (this is expected and secure)"
+          kubectl get pods --all-namespaces --request-timeout=10s || echo "Cannot connect - cluster is IP restricted (this is expected and secure)"
 
       - name: Output Complete Infrastructure
         if: inputs.action == 'Create_VPC_EKS'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "### Complete EKS Cluster Deployed! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "### Complete EKS Cluster Deployed! " >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### VPC Configuration" >> $GITHUB_STEP_SUMMARY
           echo "**VPC ID:** \`$(terraform output -raw vpc_id)\`" >> $GITHUB_STEP_SUMMARY
@@ -446,10 +446,10 @@ jobs:
           echo "**Disk Size:** ${{ inputs.node_disk_size }} GiB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Cluster Add-ons" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **EBS CSI Driver:** Configured (for persistent volumes)" >> $GITHUB_STEP_SUMMARY
+          echo "- **EBS CSI Driver:** Configured (for persistent volumes)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Access" >> $GITHUB_STEP_SUMMARY
-          echo "**🔒 Cluster is IP-restricted for security**" >> $GITHUB_STEP_SUMMARY
+          echo "**Cluster is IP-restricted for security**" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "Allowed IPs:" >> $GITHUB_STEP_SUMMARY
           echo "- Bastion VM: \`${{ inputs.bastion_vm_ip }}\`" >> $GITHUB_STEP_SUMMARY
@@ -463,11 +463,11 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### State Management" >> $GITHUB_STEP_SUMMARY
           echo "**State Location:** \`s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Encryption:** ✅ Enabled (AES256)" >> $GITHUB_STEP_SUMMARY
-          echo "**Versioning:** ✅ Enabled" >> $GITHUB_STEP_SUMMARY
-          echo "**State Locking:** ✅ Enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
+          echo "**Encryption:** Enabled (AES256)" >> $GITHUB_STEP_SUMMARY
+          echo "**Versioning:** Enabled" >> $GITHUB_STEP_SUMMARY
+          echo "**State Locking:** Enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
+          echo "Complete infrastructure (VPC + EKS) is ready!" >> $GITHUB_STEP_SUMMARY
 
       - name: Pre-Destroy Cleanup
         if: inputs.action == 'Destroy_VPC_EKS'
@@ -505,9 +505,9 @@ jobs:
           echo ""
           echo "1. EKS Cluster:"
           if aws eks describe-cluster --name $CLUSTER_NAME --region ${{ inputs.region }} 2>/dev/null; then
-            echo "   ⚠️ WARNING: EKS cluster still exists!"
+            echo "   WARNING: EKS cluster still exists!"
           else
-            echo "   ✅ EKS cluster destroyed"
+            echo "   EKS cluster destroyed"
           fi
           
           # 2. Check IAM Roles
@@ -523,15 +523,15 @@ jobs:
           ROLES_REMAINING=0
           for role in "${IAM_ROLES[@]}"; do
             if aws iam get-role --role-name "$role" 2>/dev/null >/dev/null; then
-              echo "   ⚠️ Role still exists: $role"
+              echo "   Role still exists: $role"
               ROLES_REMAINING=$((ROLES_REMAINING + 1))
             fi
           done
           
           if [ $ROLES_REMAINING -eq 0 ]; then
-            echo "   ✅ All IAM roles destroyed"
+            echo "   All IAM roles destroyed"
           else
-            echo "   ⚠️ WARNING: $ROLES_REMAINING IAM role(s) still exist"
+            echo "   WARNING: $ROLES_REMAINING IAM role(s) still exist"
           fi
           
           # 3. Check IAM Policies
@@ -546,15 +546,15 @@ jobs:
           for policy_name in "${IAM_POLICIES[@]}"; do
             POLICY_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/${policy_name}"
             if aws iam get-policy --policy-arn "$POLICY_ARN" 2>/dev/null >/dev/null; then
-              echo "   ⚠️ Policy still exists: $policy_name"
+              echo "   Policy still exists: $policy_name"
               POLICIES_REMAINING=$((POLICIES_REMAINING + 1))
             fi
           done
           
           if [ $POLICIES_REMAINING -eq 0 ]; then
-            echo "   ✅ All IAM policies destroyed"
+            echo "   All IAM policies destroyed"
           else
-            echo "   ⚠️ WARNING: $POLICIES_REMAINING IAM policy(ies) still exist"
+            echo "   WARNING: $POLICIES_REMAINING IAM policy(ies) still exist"
           fi
           
           # 4. Check OIDC Provider
@@ -562,9 +562,9 @@ jobs:
           echo "4. OIDC Provider:"
           OIDC_COUNT=$(aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?contains(Arn, 'oidc.eks')].Arn" --output text | wc -w)
           if [ "$OIDC_COUNT" -gt 0 ]; then
-            echo "   ⚠️ WARNING: $OIDC_COUNT OIDC provider(s) still exist"
+            echo "   WARNING: $OIDC_COUNT OIDC provider(s) still exist"
           else
-            echo "   ✅ OIDC provider destroyed"
+            echo "   OIDC provider destroyed"
           fi
           
           # 5. Check Elastic IPs
@@ -576,9 +576,9 @@ jobs:
             --output text)
           
           if [ -n "$REMAINING_EIPS" ]; then
-            echo "   ⚠️ WARNING: Found remaining Elastic IPs: $REMAINING_EIPS"
+            echo "   WARNING: Found remaining Elastic IPs: $REMAINING_EIPS"
           else
-            echo "   ✅ No Elastic IPs found"
+            echo "   No Elastic IPs found"
           fi
           
           # 6. Check NAT Gateways
@@ -590,9 +590,9 @@ jobs:
             --output text)
           
           if [ -n "$REMAINING_NATS" ]; then
-            echo "   ⚠️ WARNING: Found remaining NAT Gateways: $REMAINING_NATS"
+            echo "   WARNING: Found remaining NAT Gateways: $REMAINING_NATS"
           else
-            echo "   ✅ No NAT Gateways found"
+            echo "   No NAT Gateways found"
           fi
           
           # 7. Check VPC
@@ -604,9 +604,9 @@ jobs:
             --output text)
           
           if [ -n "$REMAINING_VPC" ]; then
-            echo "   ⚠️ WARNING: VPC still exists: $REMAINING_VPC"
+            echo "   WARNING: VPC still exists: $REMAINING_VPC"
           else
-            echo "   ✅ VPC destroyed"
+            echo "   VPC destroyed"
           fi
           
           # 8. Check tagged resources
@@ -619,10 +619,10 @@ jobs:
             --output text)
           
           if [ -n "$TAGGED_RESOURCES" ]; then
-            echo "   ⚠️ WARNING: Found tagged resources:"
+            echo "   WARNING: Found tagged resources:"
             echo "$TAGGED_RESOURCES" | tr '\t' '\n' | sed 's/^/      /'
           else
-            echo "   ✅ No tagged resources found"
+            echo "   No tagged resources found"
           fi
           
           echo ""
@@ -672,7 +672,7 @@ jobs:
               
               # Delete the role
               echo "  Deleting role: $role"
-              aws iam delete-role --role-name "$role" && echo "  ✅ Deleted" || echo "  ⚠️ Failed to delete"
+              aws iam delete-role --role-name "$role" && echo "  Deleted" || echo "  Failed to delete"
             fi
           done
           
@@ -700,7 +700,7 @@ jobs:
               
               # Delete the policy
               echo "  Deleting policy: $policy_name"
-              aws iam delete-policy --policy-arn "$POLICY_ARN" && echo "  ✅ Deleted" || echo "  ⚠️ Failed to delete"
+              aws iam delete-policy --policy-arn "$POLICY_ARN" && echo "  Deleted" || echo "  Failed to delete"
             fi
           done
           
@@ -714,7 +714,7 @@ jobs:
             TAGS=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$oidc" --query 'Tags[?Key==`Name`].Value' --output text 2>/dev/null || echo "")
             if [[ "$TAGS" == *"${CLUSTER_NAME}"* ]]; then
               echo "  Deleting OIDC provider for cluster: $CLUSTER_NAME"
-              aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$oidc" && echo "  ✅ Deleted" || echo "  ⚠️ Failed to delete"
+              aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$oidc" && echo "  Deleted" || echo "  Failed to delete"
             fi
           done
           
@@ -730,10 +730,10 @@ jobs:
             echo "Found orphaned Elastic IPs, attempting to release..."
             for eip in $ORPHANED_EIPS; do
               echo "  Releasing EIP: $eip"
-              aws ec2 release-address --allocation-id $eip --region ${{ inputs.region }} && echo "  ✅ Released" || echo "  ⚠️ Failed (may be in use)"
+              aws ec2 release-address --allocation-id $eip --region ${{ inputs.region }} && echo "  Released" || echo "  Failed (may be in use)"
             done
           else
-            echo "  ✅ No orphaned Elastic IPs found"
+            echo "  No orphaned Elastic IPs found"
           fi
           
           # 5. Check NAT Gateways
@@ -748,7 +748,7 @@ jobs:
             echo "  NAT Gateways are being deleted: $DELETING_NATS"
             echo "  This is normal and will complete shortly"
           else
-            echo "  ✅ No NAT Gateways in deletion"
+            echo "  No NAT Gateways in deletion"
           fi
           
           echo ""
@@ -759,22 +759,22 @@ jobs:
       - name: Destroy Summary
         if: inputs.action == 'Destroy_VPC_EKS'
         run: |
-          echo "### Complete EKS Cluster Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "### Complete EKS Cluster Destroyed! " >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster Name:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Destroyed Resources:" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ EKS Cluster (including node group)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ OIDC Provider" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ EKS Access Entries" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ IAM Roles (cluster & nodes)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ IAM Policies" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ VPC (including all subnets)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ NAT Gateways & Elastic IPs" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Internet Gateway" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Route Tables & Associations" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Security Groups & Rules" >> $GITHUB_STEP_SUMMARY
+          echo "- EKS Cluster (including node group)" >> $GITHUB_STEP_SUMMARY
+          echo "- OIDC Provider" >> $GITHUB_STEP_SUMMARY
+          echo "- EKS Access Entries" >> $GITHUB_STEP_SUMMARY
+          echo "- IAM Roles (cluster & nodes)" >> $GITHUB_STEP_SUMMARY
+          echo "- IAM Policies" >> $GITHUB_STEP_SUMMARY
+          echo "- VPC (including all subnets)" >> $GITHUB_STEP_SUMMARY
+          echo "- NAT Gateways & Elastic IPs" >> $GITHUB_STEP_SUMMARY
+          echo "- Internet Gateway" >> $GITHUB_STEP_SUMMARY
+          echo "- Route Tables & Associations" >> $GITHUB_STEP_SUMMARY
+          echo "- Security Groups & Rules" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**State File:** Remains in S3 for audit purposes at \`s3://${{ inputs.bucket_name }}/cluster-${{ inputs.cluster_name }}/terraform.tfstate\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

@@ -58,7 +58,7 @@ jobs:
           echo "AWS Authentication via OIDC"
           echo "=========================================="
           echo ""
-          echo "✅ Successfully authenticated using OIDC"
+          echo "Successfully authenticated using OIDC"
           echo ""
           aws sts get-caller-identity
           echo ""
@@ -110,7 +110,7 @@ jobs:
       - name: Bucket Already Exists
         if: inputs.action == 'Create_Bucket' && steps.check_bucket.outputs.exists == 'true'
         run: |
-          echo "### ⚠️ Bucket Already Exists" >> $GITHUB_STEP_SUMMARY
+          echo "### Bucket Already Exists" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -198,14 +198,14 @@ jobs:
           fi
           
           echo ""
-          echo "✅ All versions and markers deleted"
+          echo "All versions and markers deleted"
 
       - name: Empty Bucket (Current Objects)
         if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
           echo "Removing any remaining current objects..."
           aws s3 rm s3://${{ inputs.bucket_name }} --recursive || true
-          echo "✅ Bucket emptied"
+          echo "Bucket emptied"
 
       - name: Verify Bucket is Empty
         if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
@@ -221,9 +221,9 @@ jobs:
           echo "Delete markers: $MARKER_COUNT"
           
           if [ "$OBJECT_COUNT" -eq 0 ] && [ "$VERSION_COUNT" = "0" ] && [ "$MARKER_COUNT" = "0" ]; then
-            echo "✅ Bucket is empty and ready for deletion"
+            echo "Bucket is empty and ready for deletion"
           else
-            echo "⚠️ WARNING: Bucket still contains objects"
+            echo "WARNING: Bucket still contains objects"
             exit 1
           fi
 
@@ -251,7 +251,7 @@ jobs:
       - name: Bucket Does Not Exist
         if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'false'
         run: |
-          echo "### ℹ️ Bucket Does Not Exist" >> $GITHUB_STEP_SUMMARY
+          echo "### Bucket Does Not Exist" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -260,7 +260,7 @@ jobs:
       - name: Destroy Summary
         if: inputs.action == 'Destroy_Bucket' && steps.check_bucket_destroy.outputs.exists == 'true'
         run: |
-          echo "### S3 Bucket Destroyed! 🗑️" >> $GITHUB_STEP_SUMMARY
+          echo "### S3 Bucket Destroyed! " >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Bucket Name:** \`${{ inputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`${{ inputs.region }}\`" >> $GITHUB_STEP_SUMMARY
@@ -268,28 +268,28 @@ jobs:
           echo "All resources have been successfully deleted." >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Authentication:**" >> $GITHUB_STEP_SUMMARY
-          echo "- 🔐 OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
-          echo "- 🎯 Role: \`Role-GitHubActionsTerraformEKSInfra\`" >> $GITHUB_STEP_SUMMARY
-          echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
+          echo "- Role: \`Role-GitHubActionsTerraformEKSInfra\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Output Bucket Info
         if: inputs.action == 'Create_Bucket' && steps.check_bucket.outputs.exists == 'false'
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          echo "### S3 Bucket Created! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "### S3 Bucket Created! " >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Bucket Name:** \`$(terraform output -raw bucket_id)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Bucket ARN:** \`$(terraform output -raw bucket_arn)\`" >> $GITHUB_STEP_SUMMARY
           echo "**Region:** \`$(terraform output -raw bucket_region)\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Features:**" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Versioning enabled" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Server-side encryption (AES256)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Public access blocked" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ State locking enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
+          echo "- Versioning enabled" >> $GITHUB_STEP_SUMMARY
+          echo "- Server-side encryption (AES256)" >> $GITHUB_STEP_SUMMARY
+          echo "- Public access blocked" >> $GITHUB_STEP_SUMMARY
+          echo "- State locking enabled (S3 native lockfile)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Authentication:**" >> $GITHUB_STEP_SUMMARY
-          echo "- 🔐 OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
-          echo "- 🎯 Role: \`Role-GitHubActionsTerraformEKSInfra\`" >> $GITHUB_STEP_SUMMARY
-          echo "- 👤 Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- 📦 Repository: \`${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- OIDC Authentication (No AWS credentials stored)" >> $GITHUB_STEP_SUMMARY
+          echo "- Role: \`Role-GitHubActionsTerraformEKSInfra\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Executed by: \`${{ github.actor }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Repository: \`${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY

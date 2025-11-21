@@ -65,14 +65,14 @@ jobs:
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
-          echo "✅ AWS Account: $ACCOUNT_ID"
+          echo "AWS Account: $ACCOUNT_ID"
 
       - name: Verify EKS Cluster
         run: |
           if aws eks describe-cluster --name ${{ inputs.cluster_name }} --region ${{ inputs.region }} 2>/dev/null; then
-            echo "✅ EKS cluster found"
+            echo "EKS cluster found"
           else
-            echo "❌ EKS cluster not found"
+            echo "EKS cluster not found"
             exit 1
           fi
 
@@ -118,13 +118,13 @@ jobs:
         run: |
           helm repo add jenkins ${{ env.HELM_REPO }}
           helm repo update
-          echo "✅ Jenkins Helm repository added"
+          echo "Jenkins Helm repository added"
 
       - name: Configure kubectl
         run: |
           aws eks update-kubeconfig --region ${{ inputs.region }} --name ${{ inputs.cluster_name }}
           kubectl cluster-info
-          echo "✅ kubectl configured"
+          echo "kubectl configured"
 
       - name: Create Namespace
         if: inputs.action == 'Deploy_Jenkins'
@@ -154,7 +154,7 @@ jobs:
           echo "EBS CSI Driver Addon Status: $ADDON_STATUS"
           
           if [ "$ADDON_STATUS" = "NOT_FOUND" ]; then
-            echo "❌ EBS CSI driver addon not found!"
+            echo "EBS CSI driver addon not found!"
             echo "Installing EBS CSI driver addon..."
             aws eks create-addon \
               --cluster-name ${{ inputs.cluster_name }} \
@@ -167,15 +167,15 @@ jobs:
               --cluster-name ${{ inputs.cluster_name }} \
               --addon-name aws-ebs-csi-driver \
               --region ${{ inputs.region }}
-            echo "✅ EBS CSI driver addon installed"
+            echo "EBS CSI driver addon installed"
           elif [ "$ADDON_STATUS" != "ACTIVE" ]; then
-            echo "⚠️ EBS CSI driver is $ADDON_STATUS, waiting for it to become active..."
+            echo "EBS CSI driver is $ADDON_STATUS, waiting for it to become active..."
             aws eks wait addon-active \
               --cluster-name ${{ inputs.cluster_name }} \
               --addon-name aws-ebs-csi-driver \
               --region ${{ inputs.region }} || true
           else
-            echo "✅ EBS CSI driver is active"
+            echo "EBS CSI driver is active"
           fi
           
           # Verify CSI driver pods are running
@@ -190,7 +190,7 @@ jobs:
             -l app.kubernetes.io/name=aws-ebs-csi-driver \
             -l app.kubernetes.io/component=csi-driver \
             -n kube-system \
-            --timeout=300s || echo "⚠️ CSI driver pods not ready yet"
+            --timeout=300s || echo "CSI driver pods not ready yet"
           
           echo ""
           echo "Checking storage classes..."
@@ -205,20 +205,20 @@ jobs:
           
           # Check if Metrics Server is already installed
           if kubectl get deployment metrics-server -n kube-system 2>/dev/null; then
-            echo "✅ Metrics Server already installed"
+            echo "Metrics Server already installed"
             
             # Check if healthy
             CURRENT_STATUS=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
             
             if [ "$CURRENT_STATUS" = "True" ]; then
-              echo "✅ Metrics Server is healthy"
+              echo "Metrics Server is healthy"
             else
-              echo "⚠️ Metrics Server not healthy, restarting..."
+              echo "Metrics Server not healthy, restarting..."
               kubectl rollout restart deployment/metrics-server -n kube-system
               kubectl rollout status deployment/metrics-server -n kube-system --timeout=120s || true
             fi
           else
-            echo "📦 Installing Metrics Server..."
+            echo "Installing Metrics Server..."
             
             # Install from official release
             kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
@@ -231,7 +231,7 @@ jobs:
             kubectl patch deployment metrics-server -n kube-system --type='json' \
               -p='[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"}]'
             
-            echo "✅ Metrics Server installed"
+            echo "Metrics Server installed"
           fi
           
           # Wait for ready
@@ -244,7 +244,7 @@ jobs:
           echo "Verifying metrics collection..."
           for i in {1..6}; do
             if kubectl top nodes 2>/dev/null; then
-              echo "✅ Metrics Server is operational"
+              echo "Metrics Server is operational"
               break
             else
               echo "Attempt $i/6: Waiting for metrics..."
@@ -252,7 +252,7 @@ jobs:
             fi
             
             if [ $i -eq 6 ]; then
-              echo "⚠️ Metrics not yet available (normal for new deployments)"
+              echo "Metrics not yet available (normal for new deployments)"
               echo "Metrics will be available within 1-2 minutes"
             fi
           done
@@ -262,7 +262,7 @@ jobs:
           kubectl get deployment metrics-server -n kube-system
           kubectl get pods -n kube-system -l k8s-app=metrics-server
           echo ""
-          echo "✅ Metrics Server ready - HPA will work correctly"
+          echo "Metrics Server ready - HPA will work correctly"
 
       - name: Create StorageClasses
         if: inputs.action == 'Deploy_Jenkins'
@@ -273,7 +273,7 @@ jobs:
           
           # Create Jenkins StorageClass
           if kubectl get storageclass jenkins-storageclass 2>/dev/null; then
-            echo "✅ StorageClass 'jenkins-storageclass' already exists"
+            echo "StorageClass 'jenkins-storageclass' already exists"
           else
             echo "Creating StorageClass 'jenkins-storageclass'..."
             cat <<EOF | kubectl apply -f -
@@ -290,12 +290,12 @@ jobs:
           allowVolumeExpansion: true
           reclaimPolicy: Delete
           EOF
-            echo "✅ StorageClass 'jenkins-storageclass' created"
+            echo "StorageClass 'jenkins-storageclass' created"
           fi
           
           # Create common StorageClass for applications
           if kubectl get storageclass eks-ebs-storageclass 2>/dev/null; then
-            echo "✅ StorageClass 'eks-ebs-storageclass' already exists"
+            echo "StorageClass 'eks-ebs-storageclass' already exists"
           else
             echo "Creating StorageClass 'eks-ebs-storageclass'..."
             cat <<EOF | kubectl apply -f -
@@ -312,7 +312,7 @@ jobs:
           allowVolumeExpansion: true
           reclaimPolicy: Delete
           EOF
-            echo "✅ StorageClass 'eks-ebs-storageclass' created"
+            echo "StorageClass 'eks-ebs-storageclass' created"
           fi
           
           echo ""
@@ -345,7 +345,7 @@ jobs:
           
           # Check if Jenkins is already installed
           if helm list -n ${{ env.NAMESPACE }} | grep -q ${{ env.RELEASE_NAME }}; then
-            echo "📦 Jenkins already installed, upgrading..."
+            echo "Jenkins already installed, upgrading..."
             helm upgrade ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
               --set controller.serviceType=ClusterIP \
@@ -360,9 +360,9 @@ jobs:
               --set agent.resources.requests.memory=256Mi \
               --set agent.resources.limits.cpu=500m \
               --set agent.resources.limits.memory=512Mi
-            echo "✅ Jenkins upgrade initiated"
+            echo "Jenkins upgrade initiated"
           else
-            echo "📦 Installing Jenkins for the first time..."
+            echo "Installing Jenkins for the first time..."
             helm install ${{ env.RELEASE_NAME }} ${{ env.HELM_CHART }} \
               --namespace ${{ env.NAMESPACE }} \
               --create-namespace \
@@ -378,7 +378,7 @@ jobs:
               --set agent.resources.requests.memory=256Mi \
               --set agent.resources.limits.cpu=500m \
               --set agent.resources.limits.memory=512Mi
-            echo "✅ Jenkins installation initiated"
+            echo "Jenkins installation initiated"
           fi
           
           echo ""
@@ -447,7 +447,7 @@ jobs:
               namespace: ${{ env.NAMESPACE }}
           EOF
           
-          echo "✅ RBAC for Jenkins CD configured"
+          echo "RBAC for Jenkins CD configured"
 
       - name: Setup IRSA for Jenkins Kaniko
         if: inputs.action == 'Deploy_Jenkins'
@@ -473,7 +473,7 @@ jobs:
           # Get OIDC provider
           OIDC_PROVIDER=$(aws eks describe-cluster --name $CLUSTER_NAME --region $AWS_REGION --query "cluster.identity.oidc.issuer" --output text | sed -e "s/^https:\/\///")
           OIDC_PROVIDER_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:oidc-provider/${OIDC_PROVIDER}"
-          echo "✅ OIDC Provider: $OIDC_PROVIDER"
+          echo "OIDC Provider: $OIDC_PROVIDER"
           
           # Create IAM policy for ECR
           cat > /tmp/jenkins-kaniko-ecr-policy.json <<EOF
@@ -520,12 +520,12 @@ jobs:
                   --policy-arn $POLICY_ARN \
                   --version-id $CURRENT_VERSION 2>/dev/null || true
               
-              echo "✅ IAM policy updated with new permissions"
+              echo "IAM policy updated with new permissions"
           else
               aws iam create-policy \
                   --policy-name $IAM_POLICY_NAME \
                   --policy-document file:///tmp/jenkins-kaniko-ecr-policy.json
-              echo "✅ IAM policy created"
+              echo "IAM policy created"
           fi
           
           # Create trust relationship
@@ -553,24 +553,24 @@ jobs:
           # Create IAM role
           ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME}"
           if aws iam get-role --role-name $IAM_ROLE_NAME 2>/dev/null; then
-              echo "✅ IAM role already exists"
+              echo "IAM role already exists"
               aws iam update-assume-role-policy \
                   --role-name $IAM_ROLE_NAME \
                   --policy-document file:///tmp/trust-relationship.json
-              echo "✅ Trust relationship updated"
+              echo "Trust relationship updated"
           else
               aws iam create-role \
                   --role-name $IAM_ROLE_NAME \
                   --assume-role-policy-document file:///tmp/trust-relationship.json \
                   --description "IAM role for Jenkins Kaniko pods to access ECR"
-              echo "✅ IAM role created"
+              echo "IAM role created"
           fi
           
           # Attach policy to role
           aws iam attach-role-policy \
               --role-name $IAM_ROLE_NAME \
               --policy-arn $POLICY_ARN 2>/dev/null || echo "Policy already attached"
-          echo "✅ Policy attached to role"
+          echo "Policy attached to role"
           
           # Create Kubernetes service account
           cat <<EOF | kubectl apply -f -
@@ -583,10 +583,10 @@ jobs:
               eks.amazonaws.com/role-arn: $ROLE_ARN
           EOF
           
-          echo "✅ Service Account created with IRSA annotation"
+          echo "Service Account created with IRSA annotation"
           echo ""
           echo "=========================================="
-          echo "✅ IRSA Setup Complete!"
+          echo "IRSA Setup Complete!"
           echo "=========================================="
           echo "Service Account: $SERVICE_ACCOUNT_NAME"
           echo "IAM Role: $ROLE_ARN"
@@ -607,7 +607,7 @@ jobs:
           echo "PVC Status: $PVC_STATUS"
           
           if [ "$PVC_STATUS" = "Pending" ]; then
-            echo "⚠️ PVC is pending, checking why..."
+            echo "PVC is pending, checking why..."
             kubectl describe pvc ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }}
             echo ""
             echo "This usually means:"
@@ -616,13 +616,13 @@ jobs:
             echo "3. No available volumes"
             exit 1
           elif [ "$PVC_STATUS" = "Bound" ]; then
-            echo "✅ PVC is bound"
+            echo "PVC is bound"
           fi
           
           echo ""
           echo "Waiting for Jenkins StatefulSet to be ready..."
           kubectl rollout status statefulset/${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }} --timeout=10m || {
-            echo "❌ Jenkins failed to start"
+            echo "Jenkins failed to start"
             echo ""
             echo "Pod status:"
             kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }}
@@ -636,7 +636,7 @@ jobs:
           }
           
           echo ""
-          echo "✅ Jenkins is ready!"
+          echo "Jenkins is ready!"
           kubectl get pods -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }}
 
       - name: Destroy Jenkins
@@ -645,7 +645,7 @@ jobs:
         run: |
           echo "Uninstalling Jenkins..."
           helm uninstall ${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }}
-          echo "✅ Jenkins uninstalled"
+          echo "Jenkins uninstalled"
 
       - name: Cleanup IRSA Resources
         if: inputs.action == 'Destroy_Jenkins'
@@ -660,7 +660,7 @@ jobs:
           
           # Delete service account
           kubectl delete sa jenkins-kaniko -n ${{ env.NAMESPACE }} --ignore-not-found=true
-          echo "✅ Service account deleted"
+          echo "Service account deleted"
           
           # Detach policy from role
           aws iam detach-role-policy \
@@ -669,18 +669,18 @@ jobs:
           
           # Delete IAM role
           aws iam delete-role --role-name $IAM_ROLE_NAME 2>/dev/null || true
-          echo "✅ IAM role deleted"
+          echo "IAM role deleted"
           
           # Delete IAM policy
           aws iam delete-policy --policy-arn $POLICY_ARN 2>/dev/null || true
-          echo "✅ IAM policy deleted"
+          echo "IAM policy deleted"
 
       - name: Clean Up PVCs
         if: inputs.action == 'Destroy_Jenkins'
         continue-on-error: true
         run: |
           kubectl delete pvc -n ${{ env.NAMESPACE }} -l app.kubernetes.io/instance=${{ env.RELEASE_NAME }} --ignore-not-found=true
-          echo "✅ PVCs cleaned up"
+          echo "PVCs cleaned up"
 
       - name: Delete Namespace
         if: inputs.action == 'Destroy_Jenkins'
@@ -688,7 +688,7 @@ jobs:
         run: |
           echo "Deleting namespace ${{ env.NAMESPACE }}..."
           kubectl delete namespace ${{ env.NAMESPACE }} --ignore-not-found=true --timeout=2m
-          echo "✅ Namespace deleted"
+          echo "Namespace deleted"
 
       - name: Delete Jenkins StorageClass
         if: inputs.action == 'Destroy_Jenkins'
@@ -696,7 +696,7 @@ jobs:
         run: |
           echo "Deleting Jenkins StorageClass..."
           kubectl delete storageclass jenkins-storageclass --ignore-not-found=true
-          echo "✅ StorageClass 'jenkins-storageclass' deleted"
+          echo "StorageClass 'jenkins-storageclass' deleted"
 
       - name: Verify Deployment
         if: inputs.action == 'Deploy_Jenkins'
@@ -732,7 +732,7 @@ jobs:
       - name: Deployment Summary
         if: inputs.action == 'Deploy_Jenkins'
         run: |
-          echo "### 🚀 Jenkins Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "### Jenkins Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
@@ -741,13 +741,13 @@ jobs:
           echo "**Service Type:** \`ClusterIP\` (No LoadBalancer costs! 💰)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Application" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Jenkins** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **Persistent Storage** (${{ inputs.storage_size }} EBS volume)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **IRSA Configured** (Service Account: jenkins-kaniko with ECR access)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Jenkins** (StatefulSet, 1 replica)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Persistent Storage** (${{ inputs.storage_size }} EBS volume)" >> $GITHUB_STEP_SUMMARY
+          echo "- **IRSA Configured** (Service Account: jenkins-kaniko with ECR access)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "---" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "## 🔐 Access Instructions" >> $GITHUB_STEP_SUMMARY
+          echo "## Access Instructions" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Get Jenkins password:" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
@@ -766,7 +766,7 @@ jobs:
       - name: Destroy Summary
         if: inputs.action == 'Destroy_Jenkins'
         run: |
-          echo "### 🗑️ Jenkins Destroyed" >> $GITHUB_STEP_SUMMARY
+          echo "### Jenkins Destroyed" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "Jenkins has been removed from the cluster." >> $GITHUB_STEP_SUMMARY
 
@@ -780,5 +780,5 @@ jobs:
               --name ${{ inputs.cluster_name }} \
               --region ${{ inputs.region }} \
               --resources-vpc-config "publicAccessCidrs=$ORIGINAL_CIDRS" 2>&1 || true
-            echo "✅ CIDRs restored"
+            echo "CIDRs restored"
           fi

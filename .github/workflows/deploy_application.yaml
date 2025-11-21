@@ -749,7 +749,7 @@ jobs:
       - name: Deployment Summary
         if: inputs.action == 'Deploy_Application'
         run: |
-          echo "### 🚀 Full Stack Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "### Full Stack Deployed Successfully!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Deployment Details" >> $GITHUB_STEP_SUMMARY
           echo "**Cluster:** \`${{ inputs.cluster_name }}\`" >> $GITHUB_STEP_SUMMARY
@@ -761,7 +761,7 @@ jobs:
           echo "- **API** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
           echo "- **Web** (Deployment with HPA, 1-5 replicas)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### 📊 Autoscaling (HPA)" >> $GITHUB_STEP_SUMMARY
+          echo "#### Autoscaling (HPA)" >> $GITHUB_STEP_SUMMARY
           echo "- **Metrics Server:** Installed from official release (kube-system namespace)" >> $GITHUB_STEP_SUMMARY
           echo "- **API HPA:** Scales based on CPU (50%) and Memory (80%)" >> $GITHUB_STEP_SUMMARY
           echo "- **Web HPA:** Scales based on CPU (50%) and Memory (80%)" >> $GITHUB_STEP_SUMMARY
@@ -772,14 +772,14 @@ jobs:
           WEB_URL="${{ steps.lb_urls.outputs.web_url }}"
           
           if [ "$API_URL" != "pending" ] && [ "$WEB_URL" != "pending" ]; then
-            echo "#### 🌐 Access URLs (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
+            echo "#### Access URLs (AWS LoadBalancer)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**Web Application:** [http://$WEB_URL](http://$WEB_URL)" >> $GITHUB_STEP_SUMMARY
             echo "**API Endpoint (Status):** [http://$API_URL/api/status](http://$API_URL/api/status)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "Click the links above to access your applications from your browser!" >> $GITHUB_STEP_SUMMARY
           else
-            echo "#### ⏳ LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
+            echo "#### LoadBalancer Provisioning" >> $GITHUB_STEP_SUMMARY
             echo "AWS LoadBalancers are being provisioned (2-3 minutes)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "Run this command to get the URLs:" >> $GITHUB_STEP_SUMMARY
@@ -807,7 +807,7 @@ jobs:
       - name: Destroy Summary
         if: inputs.action == 'Destroy_Application'
         run: |
-          echo "### 🗑️ Full Stack Destroyed" >> $GITHUB_STEP_SUMMARY
+          echo "### Full Stack Destroyed" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "All applications have been removed from the cluster." >> $GITHUB_STEP_SUMMARY
 
@@ -847,12 +847,12 @@ jobs:
             # Also add to job summary for easy access
             echo "---" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "### 🔗 Quick Access Links" >> $GITHUB_STEP_SUMMARY
+            echo "### Quick Access Links" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "| Service | URL |" >> $GITHUB_STEP_SUMMARY
             echo "|---------|-----|" >> $GITHUB_STEP_SUMMARY
-            echo "| 🌐 Web | [http://$WEB_URL](http://$WEB_URL) |" >> $GITHUB_STEP_SUMMARY
-            echo "| 🔌 API | [http://$API_URL/api/status](http://$API_URL/api/status) |" >> $GITHUB_STEP_SUMMARY
+            echo "| Web | [http://$WEB_URL](http://$WEB_URL) |" >> $GITHUB_STEP_SUMMARY
+            echo "| API | [http://$API_URL/api/status](http://$API_URL/api/status) |" >> $GITHUB_STEP_SUMMARY
           else
             echo " LoadBalancers are still provisioning..."
             echo ""

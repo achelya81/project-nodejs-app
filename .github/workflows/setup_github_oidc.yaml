@@ -97,11 +97,11 @@ jobs:
           aws sts get-caller-identity
           echo ""
           if [ "${{ steps.auth_method.outputs.use_oidc }}" = "true" ]; then
-            echo "✅ Using OIDC authentication"
+            echo "Using OIDC authentication"
             echo "Role: Role-GitHubActionsTerraformEKSInfra"
             echo "Session: GitHubActions-SetupOIDC-${{ github.run_id }}"
           else
-            echo "✅ Using AWS credentials"
+            echo "Using AWS credentials"
             echo "Note: After OIDC setup, you can remove AWS credentials from secrets"
           fi
           echo "Repository: ${{ github.repository }}"
@@ -183,7 +183,7 @@ jobs:
             -var="eks_policy_name=${{ inputs.eks_policy_name }}"
           
           echo ""
-          echo "✅ OIDC Infrastructure Setup Complete!"
+          echo "OIDC Infrastructure Setup Complete!"
 
       - name: Get Outputs
         if: inputs.action == 'create'
@@ -222,7 +222,7 @@ jobs:
             -var="eks_policy_name=${{ inputs.eks_policy_name }}"
           
           echo ""
-          echo "✅ OIDC Infrastructure Destroyed!"
+          echo "OIDC Infrastructure Destroyed!"
 
       - name: Output Summary
         if: inputs.action == 'create'
@@ -233,13 +233,13 @@ jobs:
           # Show authentication method used
           if [ "${{ steps.auth_method.outputs.use_oidc }}" = "true" ]; then
             echo "#### Authentication Method" >> $GITHUB_STEP_SUMMARY
-            echo "✅ **OIDC Authentication** - No AWS credentials needed!" >> $GITHUB_STEP_SUMMARY
+            echo "**OIDC Authentication** - No AWS credentials needed!" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
           else
             echo "#### Authentication Method" >> $GITHUB_STEP_SUMMARY
-            echo "🔑 **AWS Credentials** - Used for this run" >> $GITHUB_STEP_SUMMARY
+            echo "**AWS Credentials** - Used for this run" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "💡 **Tip:** After OIDC setup is complete, you can:" >> $GITHUB_STEP_SUMMARY
+            echo "**Tip:** After OIDC setup is complete, you can:" >> $GITHUB_STEP_SUMMARY
             echo "1. Remove \`AWS_ACCESS_KEY_ID\` from GitHub Secrets" >> $GITHUB_STEP_SUMMARY
             echo "2. Remove \`AWS_SECRET_ACCESS_KEY\` from GitHub Secrets" >> $GITHUB_STEP_SUMMARY
             echo "3. Future runs will automatically use OIDC!" >> $GITHUB_STEP_SUMMARY
@@ -265,9 +265,9 @@ jobs:
           echo "   - ARN: \`${{ steps.terraform-outputs.outputs.eks_policy_support_arn }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Workflows Using This Role" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ \`setup_github_oidc.yaml\` - OIDC infrastructure management (this workflow)" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ \`create_cluster.yaml\` - EKS cluster creation/deletion" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ \`create_bucket.yaml\` - S3 bucket creation/deletion" >> $GITHUB_STEP_SUMMARY
+          echo "- \`setup_github_oidc.yaml\` - OIDC infrastructure management (this workflow)" >> $GITHUB_STEP_SUMMARY
+          echo "- \`create_cluster.yaml\` - EKS cluster creation/deletion" >> $GITHUB_STEP_SUMMARY
+          echo "- \`create_bucket.yaml\` - S3 bucket creation/deletion" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### Permissions Included" >> $GITHUB_STEP_SUMMARY
           echo "- VPC & Networking (subnets, NAT gateways, route tables)" >> $GITHUB_STEP_SUMMARY
